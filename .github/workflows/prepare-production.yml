@@ -332,9 +332,13 @@ jobs:
           ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
           <?php
           $config = require '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
-          foreach (['VK_USER_TOKEN', 'VK_SERVICE_KEY', 'VK_COMMUNITY_TOKEN', 'VK_ID_CLIENT_ID', 'VK_ID_SERVICE_TOKEN'] as $name) {
+          foreach (['VK_USER_TOKEN', 'VK_COMMUNITY_TOKEN', 'VK_ID_CLIENT_ID', 'VK_ID_CLIENT_SECRET', 'VK_ID_SERVICE_TOKEN', 'VK_ID_SCOPE'] as $name) {
               $configured = is_array($config) && isset($config[$name]) && is_string($config[$name]) && $config[$name] !== '';
               echo $name.'='.($configured ? 'present' : 'missing')."\n";
+          }
+          foreach (['VK_SERVICE_KEY', 'VK_CLIENT_SECRET'] as $name) {
+              $configured = is_array($config) && isset($config[$name]) && is_string($config[$name]) && $config[$name] !== '';
+              echo 'LEGACY_'.$name.'_ALIAS='.($configured ? 'present' : 'missing')."\n";
           }
           PHP
       - name: Check shared config for duplicate key names

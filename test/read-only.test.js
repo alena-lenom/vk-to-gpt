@@ -33,7 +33,7 @@ test('parameters cannot override VK credentials or invoke extra methods', () => 
 test('client rejects forbidden methods without contacting network', async () => {
   let calls = 0;
   const client = new VkClient({
-    serviceKey: 'secret',
+    serviceToken: 'secret',
     fetcher: async () => { calls++; throw new Error('network called'); },
   });
   for (const method of ['wall.post', 'messages.send', 'wall.delete', '__proto__']) {
@@ -45,7 +45,7 @@ test('client rejects forbidden methods without contacting network', async () => 
 test('VK requests fix version/token; filters injection; paginate by offset', async () => {
   let details;
   const client = new VkClient({
-    serviceKey: 'secret-key',
+    serviceToken: 'secret-key',
     fetcher: async (url, options) => {
       details = { url, method: options.method, body: new URLSearchParams(options.body) };
       return { ok: true, json: async () => ({ response: { count: 1, items: [{ id: 10 }] } }) };
@@ -65,7 +65,7 @@ test('VK requests fix version/token; filters injection; paginate by offset', asy
 });
 
 test('statistics require a separate authorized user token', async () => {
-  const client = new VkClient({ serviceKey: 'public', userToken: undefined, fetcher: async () => { throw Error('Unexpected network'); } });
+  const client = new VkClient({ serviceToken: 'public', userToken: undefined, fetcher: async () => { throw Error('Unexpected network'); } });
   // Explicitly override the ambient environment if set.
   client.userToken = null;
   await assert.rejects(client.call('stats.get', { group_id: 1 }), /VK_USER_TOKEN/);
@@ -74,7 +74,7 @@ test('statistics require a separate authorized user token', async () => {
 test('VK rate limit retries and error responses do not expose token', async () => {
   let count = 0;
   const client = new VkClient({
-    serviceKey: 'sensitive',
+    serviceToken: 'sensitive',
     sleepFn: async () => {},
     fetcher: async () => {
       count++;
@@ -86,7 +86,7 @@ test('VK rate limit retries and error responses do not expose token', async () =
   assert.deepEqual(await client.call('wall.get', { owner_id: -1 }), { count: 0, items: [] });
   assert.equal(count, 2);
 
-  const broken = new VkClient({ serviceKey: 'sensitive', fetcher: async () => ({
+  const broken = new VkClient({ serviceToken: 'sensitive', fetcher: async () => ({
     ok: true, json: async () => ({ error: { error_code: 1051, error_msg: 'unsupported', request_params: [{ key: 'access_token', value: 'sensitive' }] } }),
   }) });
   await assert.rejects(broken.call('wall.get', { owner_id: -1 }), (error) => {

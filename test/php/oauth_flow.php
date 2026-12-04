@@ -110,7 +110,7 @@ try {
         'MCP_OAUTH_PUBLIC_KEY' => $publicPath,
         'MCP_OAUTH_ENCRYPTION_KEY' => base64_encode(random_bytes(32)),
         'VK_TO_GPT_TEST_DIAGNOSTICS' => '1',
-        'VK_SERVICE_KEY' => '', 'VK_USER_TOKEN' => '', 'VK_COMMUNITY_TOKEN' => '',
+        'VK_ID_SERVICE_TOKEN' => '', 'VK_USER_TOKEN' => '', 'VK_COMMUNITY_TOKEN' => '',
         'VK_PERSONAL_OWNER_ID' => '', 'VK_COMMUNITY_ID' => '',
     ]);
     $publicDirectory = realpath(dirname(__DIR__, 2).'/public');

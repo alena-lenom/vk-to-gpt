@@ -45,11 +45,11 @@ final class VkClient
     private const ENV_BY_TYPE = [
         'user' => 'VK_USER_TOKEN',
         'group' => 'VK_COMMUNITY_TOKEN',
-        'service' => 'VK_SERVICE_KEY',
+        'service' => 'VK_ID_SERVICE_TOKEN',
     ];
 
     public function __construct(
-        private readonly ?string $serviceKey,
+        private readonly ?string $serviceToken,
         private readonly ?string $userToken,
         private readonly ?\Closure $fetch = null,
         private readonly ?\Closure $sleep = null,
@@ -109,7 +109,7 @@ final class VkClient
         ));
         foreach ($orderedAllowedTypes as $type) {
             $token = match ($type) {
-                'service' => $this->serviceKey,
+                'service' => $this->serviceToken,
                 'user' => $this->userToken,
                 'group' => $this->communityToken,
                 default => null,

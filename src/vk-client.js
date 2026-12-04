@@ -16,8 +16,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const API = 'https://api.vk.com/method';
 
 export class VkClient {
-  constructor({ serviceKey = process.env.VK_SERVICE_KEY, userToken = process.env.VK_USER_TOKEN, fetcher = fetch, sleepFn = sleep } = {}) {
-    this.serviceKey = serviceKey;
+  constructor({ serviceToken = process.env.VK_ID_SERVICE_TOKEN, userToken = process.env.VK_USER_TOKEN, fetcher = fetch, sleepFn = sleep } = {}) {
+    this.serviceToken = serviceToken;
     this.userToken = userToken;
     this.fetcher = fetcher;
     this.sleepFn = sleepFn;
@@ -25,10 +25,10 @@ export class VkClient {
 
   async call(method, params = {}) {
     if (!Object.hasOwn(READ_METHODS, method)) throw new Error('Read-only policy: VK method blocked');
-    const token = READ_METHODS[method] === 'stats' ? this.userToken : (this.serviceKey || this.userToken);
+    const token = READ_METHODS[method] === 'stats' ? this.userToken : (this.serviceToken || this.userToken);
     if (!token) throw new Error(READ_METHODS[method] === 'stats'
       ? 'VK_USER_TOKEN is not configured; statistics require permitted user authorization'
-      : 'VK_SERVICE_KEY or VK_USER_TOKEN is not configured');
+      : 'VK_ID_SERVICE_TOKEN or VK_USER_TOKEN is not configured');
     const clean = {};
     for (const [key, value] of Object.entries(params)) {
       if (key === 'access_token' || key === 'v' || key === 'method') continue;
