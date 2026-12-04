@@ -149,7 +149,7 @@ if ($action === 'callback') {
         try { logStorageFailure($error); } catch (\Throwable) {}
         throw $error;
     }
-    page('VK ID', '<h2>Готово</h2><p>Пользовательский токен получен и сохранён. Статистика, wall.getById и wall.edit теперь доступны через эндпоинт.</p>');
+    page('VK ID', '<h2>Готово</h2><p>Токен VK ID получен и сохранён. Это подтверждает вход в VK; доступность методов VK API зависит от типа токена и проверяется отдельно.</p>');
 }
 
 http_response_code(404);
