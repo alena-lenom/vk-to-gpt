@@ -8,6 +8,7 @@ if (!extension_loaded('pdo_sqlite')) {
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 require dirname(__DIR__, 2).'/php/OAuthHttp.php';
+require dirname(__DIR__, 2).'/php/VkIdTokenStore.php';
 
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Signer\Key\InMemory;
@@ -24,6 +25,31 @@ function assertOAuth(bool $condition, string $message): void
 
 $directory = sys_get_temp_dir().'/vk-to-gpt-oauth-'.bin2hex(random_bytes(8));
 mkdir($directory, 0700);
+$vkidDbPath = $directory.'/vkid.sqlite';
+$legacyVkidDb = new PDO('sqlite:'.$vkidDbPath);
+$legacyVkidDb->exec("CREATE TABLE vkid_tokens (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    access_token TEXT NOT NULL,
+    refresh_token TEXT NOT NULL DEFAULT '',
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+)");
+$legacyVkidDb->exec("INSERT INTO vkid_tokens (id, access_token, refresh_token, expires_at, updated_at)
+    VALUES (1, 'existing-access-token', 'existing-refresh-token', ".(time() + 3600).", ".time().')');
+unset($legacyVkidDb);
+$vkidStore = new VkToGpt\VkIdTokenStore($vkidDbPath, 'test-client-id', null);
+assertOAuth($vkidStore->freshAccessToken() === 'existing-access-token', 'migrate existing VK ID token table');
+$vkidDb = new PDO('sqlite:'.$vkidDbPath);
+$vkidColumns = $vkidDb->query('PRAGMA table_info(vkid_tokens)')->fetchAll(PDO::FETCH_COLUMN, 1);
+assertOAuth(in_array('device_id', $vkidColumns, true), 'add missing VK ID device_id column');
+$vkidStore->saveToken('updated-access-token', 'updated-refresh-token', 3600, 'test-device');
+$vkidRow = $vkidDb->query('SELECT access_token, refresh_token, device_id FROM vkid_tokens WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+assertOAuth($vkidRow === [
+    'access_token' => 'updated-access-token',
+    'refresh_token' => 'updated-refresh-token',
+    'device_id' => 'test-device',
+], 'save VK ID tokens after schema migration');
+unset($vkidDb, $vkidStore);
 $privatePath = $directory.'/private.pem';
 $publicPath = $directory.'/public.pem';
 try {

@@ -184,6 +184,29 @@ final class VkIdTokenStore
                 updated_at INTEGER NOT NULL DEFAULT 0
             )'
         );
+        $columns = $pdo->query('PRAGMA table_info('.self::TABLE.')')->fetchAll(\PDO::FETCH_ASSOC);
+        $columnNames = array_map(static fn (array $column): string => (string)$column['name'], $columns);
+        $idIsPrimaryKey = false;
+        foreach ($columns as $column) {
+            if (($column['name'] ?? null) === 'id' && (int)($column['pk'] ?? 0) === 1) {
+                $idIsPrimaryKey = true;
+                break;
+            }
+        }
+        if (!$idIsPrimaryKey) {
+            throw new \RuntimeException('VK ID token table has an unsupported schema');
+        }
+        foreach ([
+            'access_token' => "TEXT NOT NULL DEFAULT ''",
+            'refresh_token' => "TEXT NOT NULL DEFAULT ''",
+            'device_id' => "TEXT NOT NULL DEFAULT ''",
+            'expires_at' => 'INTEGER NOT NULL DEFAULT 0',
+            'updated_at' => 'INTEGER NOT NULL DEFAULT 0',
+        ] as $name => $definition) {
+            if (!in_array($name, $columnNames, true)) {
+                $pdo->exec('ALTER TABLE '.self::TABLE.' ADD COLUMN '.$name.' '.$definition);
+            }
+        }
         return $pdo;
     }
 }
