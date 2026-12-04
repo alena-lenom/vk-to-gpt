@@ -95,10 +95,10 @@ final class VkClient
         } elseif (in_array($method, ['stats.get', 'stats.getPostReach'], true)) {
             $preferredTypes = ['user'];
         } elseif (in_array($method, ['wall.get', 'wall.getById', 'wall.getComments'], true)) {
-            $ownerId = $this->wallOwnerId($method, $params);
-            $preferredTypes = $ownerId !== null && $ownerId > 0
-                ? ['user', 'service']
-                : ['service', 'user'];
+            // Read walls with the owner's user token when available. VK ID
+            // service credentials can be rejected for these calls with
+            // application-authorization error 28.
+            $preferredTypes = ['user', 'service'];
         } else {
             $preferredTypes = ['service', 'user', 'group'];
         }
@@ -130,17 +130,6 @@ final class VkClient
             default => implode(', ', array_slice($environmentNames, 0, -1)).', or '.end($environmentNames),
         };
         throw new MissingVkCredentialException($required.' is not configured for '.$method);
-    }
-
-    private function wallOwnerId(string $method, array $params): ?int
-    {
-        if (isset($params['owner_id']) && is_int($params['owner_id'])) {
-            return $params['owner_id'];
-        }
-        if ($method === 'wall.getById' && isset($params['posts']) && is_string($params['posts'])) {
-            return (int) explode('_', explode(',', $params['posts'], 2)[0], 2)[0];
-        }
-        return null;
     }
 
     private function request(string $method, array $params, string $token, bool $isWrite, string $credentialType): mixed

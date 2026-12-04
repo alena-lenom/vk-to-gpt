@@ -85,7 +85,7 @@ $client = new VkClient('fake-service','fake-user',function($url,$body) use (&$re
 },function($delay) use (&$waits) { $waits[]=$delay; });
 check($client->call('wall.get',['owner_id'=>-2,'offset'=>10,'access_token'=>'injected','v'=>'0','method'=>'wall.post']) === ['items'=>[]]);
 check(count($requests)===2 && $waits===[500000]);
-check($requests[0]===['https://api.vk.com/method/wall.get',['owner_id'=>'-2','offset'=>'10','access_token'=>'fake-service','v'=>'5.199']]);
+check($requests[0]===['https://api.vk.com/method/wall.get',['owner_id'=>'-2','offset'=>'10','access_token'=>'fake-user','v'=>'5.199']]);
 $personalAttempts=[];
 $personalClient=new VkClient('fake-service','fake-user',function($url,$body) use (&$personalAttempts) {
     parse_str($body,$params); $personalAttempts[]=$params['access_token'];
@@ -133,11 +133,11 @@ check($mappedActors === [
     ['users.get','service-key'],
     ['groups.getById','service-key'],
     ['wall.get','user-token'],
-    ['wall.get','service-key'],
+    ['wall.get','user-token'],
     ['wall.getById','user-token'],
-    ['wall.getById','service-key'],
+    ['wall.getById','user-token'],
     ['wall.getComments','user-token'],
-    ['wall.getComments','service-key'],
+    ['wall.getComments','user-token'],
     ['stats.get','user-token'],
     ['stats.getPostReach','user-token'],
     ['wall.post','user-token'],
@@ -164,7 +164,7 @@ $communityRead=new VkClient(null,null,function($url,$body) use (&$communityReads
 },communityToken:'fake-community');
 check($communityRead->call('groups.getById',['group_ids'=>'2'])===['groups'=>[['id'=>2]]]);
 check($communityReads[0]['access_token']==='fake-community');
-rejects(fn()=>$communityRead->call('wall.get',['owner_id'=>-2]),'VK_ID_SERVICE_TOKEN or VK_USER_TOKEN');
+rejects(fn()=>$communityRead->call('wall.get',['owner_id'=>-2]),'VK_USER_TOKEN or VK_ID_SERVICE_TOKEN');
 rejects(fn()=>$communityRead->call('stats.get',['group_id'=>2]),'VK_USER_TOKEN');
 check(count($communityReads)===1);
 $preferred=[];
@@ -181,8 +181,8 @@ $typeClient=new VkClient('fake-service','fake-user',function($url,$body) use (&$
 $typeError=null;
 try { $typeClient->call('wall.getById',['posts'=>'-2_3']); }
 catch (VkToGpt\VkApiException $e) { $typeError=$e; }
-check($typeAttempts === ['fake-service']);
-check($typeError instanceof VkToGpt\VkApiException && $typeError->credentialType==='service' && $typeError->vkCode===28);
+check($typeAttempts === ['fake-user']);
+check($typeError instanceof VkToGpt\VkApiException && $typeError->credentialType==='user' && $typeError->vkCode===28);
 
 // A 1051 keeps the selected public-read credential visible without leaking VK's payload.
 $lastErrorAttempts=[];
@@ -195,7 +195,7 @@ try {
     throw new LogicException('Expected VK error');
 } catch (VkToGpt\VkApiException $e) {
     check($e->vkCode===1051 && $e->getMessage()==='VK API error 1051');
-    check($e->credentialType==='service' && $lastErrorAttempts===['fake-service']);
+    check($e->credentialType==='user' && $lastErrorAttempts===['fake-user']);
     check(!str_contains($e->getMessage(),'private-secret'));
 }
 
