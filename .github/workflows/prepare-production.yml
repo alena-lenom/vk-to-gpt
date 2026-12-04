@@ -27,11 +27,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: vk-to-gpt-production
-  cancel-in-progress: false
-  queue: max
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -85,6 +80,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: vk-to-gpt-production
+      cancel-in-progress: false
+      queue: max
     environment: production
     env:
       PROD_HOST: ${{ secrets.PROD_HOST }}
@@ -159,6 +158,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: vk-to-gpt-production
+      cancel-in-progress: false
+      queue: max
     environment: production
     env:
       PROD_HOST: ${{ secrets.PROD_HOST }}
