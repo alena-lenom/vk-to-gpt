@@ -350,7 +350,7 @@ jobs:
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
 
   inspect-runtime:
-    if: (inputs.inspect_runtime || inputs.read_probe) && github.actor == 'alena-lenom' && (github.ref == 'refs/heads/feat/php-mcp-http' || github.ref == 'refs/heads/feat/vk-id-user-token')
+    if: (inputs.inspect_runtime || inputs.read_probe) && github.actor == 'alena-lenom' && (github.ref == 'refs/heads/feat/php-mcp-http' || github.ref == 'refs/heads/feat/vk-id-user-token' || github.ref == 'refs/heads/codex/vk-id-config-name')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -385,6 +385,39 @@ jobs:
           foreach (['VK_SERVICE_KEY', 'VK_CLIENT_SECRET'] as $name) {
               $configured = is_array($config) && isset($config[$name]) && is_string($config[$name]) && $config[$name] !== '';
               echo 'LEGACY_'.$name.'_ALIAS='.($configured ? 'present' : 'missing')."\n";
+          }
+          PHP
+      - name: Inspect SQLite extensions and database file metadata
+        if: inputs.inspect_runtime
+        run: |
+          ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
+          <?php
+          $extensions = array_map('strtolower', get_loaded_extensions());
+          foreach (['pdo_sqlite', 'sqlite3'] as $extension) {
+              echo strtoupper($extension).'='.((in_array($extension, $extensions, true)) ? 'loaded' : 'missing')."\n";
+          }
+          $shared = '/var/www/u3641285/data/vk-to-gpt/shared';
+          $config = require $shared.'/config.php';
+          $db = is_array($config) && is_string($config['MCP_OAUTH_DB'] ?? null) ? $config['MCP_OAUTH_DB'] : '';
+          echo 'MCP_OAUTH_DB_CONFIGURED='.($db !== '' ? 'yes' : 'no')."\n";
+          if ($db !== '') {
+              echo 'MCP_OAUTH_DB_BASENAME='.basename($db)."\n";
+              $stat = @stat($db);
+              echo 'MCP_OAUTH_DB_EXISTS='.($stat !== false && is_file($db) ? 'yes' : 'no')."\n";
+              if ($stat !== false && is_file($db)) {
+                  echo 'MCP_OAUTH_DB_MODE='.sprintf('%04o', $stat['mode'] & 0777)."\n";
+                  echo 'MCP_OAUTH_DB_OWNER_UID='.(int)$stat['uid']."\n";
+                  echo 'MCP_OAUTH_DB_GROUP_GID='.(int)$stat['gid']."\n";
+                  echo 'MCP_OAUTH_DB_WRITABLE_BY_CLI='. (is_writable($db) ? 'yes' : 'no')."\n";
+              }
+              $parent = dirname($db);
+              $parentStat = @stat($parent);
+              echo 'MCP_OAUTH_DB_PARENT_EXISTS='.($parentStat !== false && is_dir($parent) ? 'yes' : 'no')."\n";
+              if ($parentStat !== false && is_dir($parent)) {
+                  echo 'MCP_OAUTH_DB_PARENT_MODE='.sprintf('%04o', $parentStat['mode'] & 0777)."\n";
+                  echo 'MCP_OAUTH_DB_PARENT_OWNER_UID='.(int)$parentStat['uid']."\n";
+                  echo 'MCP_OAUTH_DB_PARENT_WRITABLE_BY_CLI='.(is_writable($parent) ? 'yes' : 'no')."\n";
+              }
           }
           PHP
       - name: Check shared config for duplicate key names
