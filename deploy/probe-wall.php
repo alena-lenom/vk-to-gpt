@@ -70,7 +70,24 @@ function assertProbe(bool $ok, string $check): void
     }
 }
 
+function reportToolError(string $label, mixed $result, array &$failures): void
+{
+    $failure = $label.'_tool_call';
+    $message = is_array($result) ? ($result['content'][0]['text'] ?? '') : '';
+    if (is_string($message)) {
+        if (preg_match('/VK API error\s+(\d{1,4})/', $message, $match)) {
+            fwrite(STDERR, $label.'_vk_api_error_code='.$match[1]."\n");
+        }
+        if (preg_match('/using (user|service|group) credential/', $message, $match)) {
+            fwrite(STDERR, $label.'_credential_type='.$match[1]."\n");
+        }
+    }
+    fwrite(STDERR, $label.'_result=error_or_unavailable'."\n");
+    $failures[] = $failure;
+}
+
 $stage = 'configuration';
+$failures = [];
 try {
     $config = require '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
     assertProbe(is_array($config), 'configuration');
@@ -120,11 +137,8 @@ try {
             ], $session);
             $result = $call['payload']['result'] ?? null;
             if (($result['isError'] ?? false) === true) {
-                $message = $result['content'][0]['text'] ?? '';
-                if (is_string($message) && preg_match('/VK API error\s+(\d{1,4})/', $message, $match)) {
-                    fwrite(STDERR, $label.'_vk_api_error_code='.$match[1]."\n");
-                }
-                throw new ProbeCheckFailure($label.'_tool_call');
+                reportToolError($label.'_wall_collect', $result, $failures);
+                continue;
             }
             assertProbe(is_array($result), $label.'_tool_result');
             $content = $result['content'][0]['text'] ?? null;
@@ -180,6 +194,48 @@ try {
             printf("%s_wall_collect=ok total=%d fetched=%d coverage=%s other_owner=%d\n",
                 $label, $snapshot['reported_total'], $snapshot['fetched'],
                 $snapshot['coverage'], $foreign);
+
+            $postKey = $snapshot['items'][0]['post_key'] ?? null;
+            if (!is_string($postKey)) {
+                printf("%s_wall_get_by_id=skipped empty_wall=yes\n", $label);
+                continue;
+            }
+            $stage = $label.'_wall_get_by_id';
+            $byId = mcpRequest($token, 'POST', [
+                'jsonrpc' => '2.0', 'id' => $label === 'community' ? 5 : 6,
+                'method' => 'tools/call',
+                'params' => ['name' => 'vk_wall_get_by_id', 'arguments' => ['posts' => $postKey]],
+            ], $session);
+            $byIdResult = $byId['payload']['result'] ?? null;
+            if (($byIdResult['isError'] ?? false) === true) {
+                reportToolError($label.'_wall_get_by_id', $byIdResult, $failures);
+                continue;
+            }
+            $byIdText = $byIdResult['content'][0]['text'] ?? null;
+            assertProbe(is_string($byIdText), $label.'_wall_get_by_id_content');
+            $byIdSnapshot = json_decode($byIdText, true, 128, JSON_THROW_ON_ERROR);
+            assertProbe(is_array($byIdSnapshot) && count($byIdSnapshot) > 0, $label.'_wall_get_by_id_response');
+            printf("%s_wall_get_by_id=ok posts=%d\n", $label, count($byIdSnapshot));
+        }
+        $stage = 'community_stats';
+        $stats = mcpRequest($token, 'POST', [
+            'jsonrpc' => '2.0', 'id' => 7, 'method' => 'tools/call',
+            'params' => ['name' => 'vk_stats_get', 'arguments' => [
+                'group_id' => (int)$groupId, 'interval' => 'week',
+            ]],
+        ], $session);
+        $statsResult = $stats['payload']['result'] ?? null;
+        if (($statsResult['isError'] ?? false) === true) {
+            reportToolError('community_stats', $statsResult, $failures);
+        } else {
+            $statsText = $statsResult['content'][0]['text'] ?? null;
+            assertProbe(is_string($statsText), 'community_stats_content');
+            $statsSnapshot = json_decode($statsText, true, 128, JSON_THROW_ON_ERROR);
+            assertProbe(is_array($statsSnapshot), 'community_stats_response');
+            printf("community_stats=ok records=%d\n", count($statsSnapshot));
+        }
+        if ($failures) {
+            throw new ProbeCheckFailure('one_or_more_vk_read_calls');
         }
     } finally {
         try {
