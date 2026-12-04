@@ -23,6 +23,10 @@ on:
         description: Deploy application code (php/, public/) from this exact revision to production
         type: boolean
         default: false
+      dedupe_config_aliases:
+        description: Remove duplicate legacy VK config keys only when their values match the VK_ID_* keys
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,6 +67,7 @@ jobs:
           python3 -B test/php/smoke_http.py
           bash test/php/update_read_diagnostics.sh
           php -l deploy/probe-wall.php
+          php -l deploy/dedupe-config-aliases.php
       - name: Package only the bounded read-only analytics file
         run: |
           set -eu
@@ -299,6 +304,47 @@ jobs:
             exit 1
           fi
           echo "Homepage alive; /vkid answers with HTTP $code (503 = VK ID config keys not added yet)"
+      - name: Remove temporary SSH files
+        if: always()
+        run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
+
+  dedupe-config-aliases:
+    if: inputs.dedupe_config_aliases && github.actor == 'alena-lenom'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: production
+    env:
+      PROD_HOST: ${{ secrets.PROD_HOST }}
+      PROD_USER: ${{ secrets.PROD_USER }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure trusted SSH
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' 'Host *' '  BatchMode yes' '  IdentitiesOnly yes' '  StrictHostKeyChecking yes' '  ConnectTimeout 15' > "$HOME/.ssh/config"
+          ssh-keygen -F "$PROD_HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+      - name: Remove identical legacy config aliases
+        run: |
+          set -euo pipefail
+          target="$PROD_USER@$PROD_HOST"
+          stage=$(ssh "$target" 'umask 077; mktemp -d /tmp/vk-config-aliases.XXXXXXXX')
+          [[ $stage =~ ^/tmp/vk-config-aliases\.[a-zA-Z0-9]{8}$ ]]
+          cleanup() {
+            status=$?
+            ssh "$target" rm -rf -- "$stage" || true
+            return "$status"
+          }
+          trap cleanup EXIT
+          scp -q deploy/dedupe-config-aliases.php "$target:$stage/"
+          ssh "$target" /opt/php/8.4/bin/php "$stage/dedupe-config-aliases.php" /var/www/u3641285/data/vk-to-gpt/shared/config.php
       - name: Remove temporary SSH files
         if: always()
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
