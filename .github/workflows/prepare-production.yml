@@ -396,6 +396,25 @@ jobs:
           foreach (['pdo_sqlite', 'sqlite3'] as $extension) {
               echo strtoupper($extension).'='.((in_array($extension, $extensions, true)) ? 'loaded' : 'missing')."\n";
           }
+          try {
+              $memory = new PDO('sqlite::memory:');
+              $sqliteVersion = (string)$memory->query('SELECT sqlite_version()')->fetchColumn();
+              echo 'SQLITE_VERSION='.$sqliteVersion."\n";
+          } catch (Throwable) {
+              echo "SQLITE_VERSION=unavailable\n";
+          }
+          require_once '/var/www/u3641285/data/vk-to-gpt/app/php/VkIdTokenStore.php';
+          try {
+              (new \VkToGpt\VkIdTokenStore(':memory:', 'diagnostic-client-id', null))
+                  ->saveToken('diagnostic-access-token', 'diagnostic-refresh-token', 3600, 'diagnostic-device');
+              echo "VKID_TOKEN_STORE_MEMORY_TEST=passed\n";
+          } catch (Throwable $error) {
+              $state = $error instanceof PDOException ? (string)$error->getCode() : 'unknown';
+              $driverCode = $error instanceof PDOException ? ($error->errorInfo[1] ?? 'unknown') : 'unknown';
+              if (!preg_match('/^[A-Z0-9]{5}$/D', $state)) $state = 'unknown';
+              if (!is_int($driverCode) && !(is_string($driverCode) && ctype_digit($driverCode))) $driverCode = 'unknown';
+              echo 'VKID_TOKEN_STORE_MEMORY_TEST=failed SQLSTATE='.$state.' DRIVER_CODE='.$driverCode."\n";
+          }
           $shared = '/var/www/u3641285/data/vk-to-gpt/shared';
           $config = require $shared.'/config.php';
           $db = is_array($config) && is_string($config['MCP_OAUTH_DB'] ?? null) ? $config['MCP_OAUTH_DB'] : '';
@@ -410,6 +429,15 @@ jobs:
                   echo 'MCP_OAUTH_DB_OWNER_UID='.(int)$stat['uid']."\n";
                   echo 'MCP_OAUTH_DB_GROUP_GID='.(int)$stat['gid']."\n";
                   echo 'MCP_OAUTH_DB_WRITABLE_BY_CLI='. (is_writable($db) ? 'yes' : 'no')."\n";
+                  try {
+                      $schemaDb = new PDO('sqlite:'.$db, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                      $schemaDb->exec('PRAGMA query_only=ON');
+                      $columns = $schemaDb->query('PRAGMA table_info(vkid_tokens)')->fetchAll(PDO::FETCH_COLUMN, 1);
+                      $expectedColumns = ['id', 'access_token', 'refresh_token', 'device_id', 'expires_at', 'updated_at'];
+                      echo 'VKID_TABLE_SCHEMA='.($columns === $expectedColumns ? 'matches' : ($columns ? 'differs' : 'missing'))."\n";
+                  } catch (Throwable) {
+                      echo "VKID_TABLE_SCHEMA=unreadable\n";
+                  }
                   try {
                       $pdo = new PDO('sqlite:'.$db, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
                       $pdo->exec('BEGIN IMMEDIATE');
