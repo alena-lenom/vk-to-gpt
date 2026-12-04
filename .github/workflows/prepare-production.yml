@@ -337,6 +337,28 @@ jobs:
               echo $name.'='.($configured ? 'present' : 'missing')."\n";
           }
           PHP
+      - name: Check shared config for duplicate key names
+        if: inputs.inspect_runtime && github.ref == 'refs/heads/feat/vk-id-user-token'
+        run: |
+          ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
+          <?php
+          $path = '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
+          $source = file_get_contents($path);
+          if (!is_string($source)) { echo "CONFIG_KEY_SCAN=unavailable\n"; exit; }
+          $tokens = token_get_all($source);
+          $counts = [];
+          $count = count($tokens);
+          for ($i = 0; $i < $count; $i++) {
+              if (!is_array($tokens[$i]) || $tokens[$i][0] !== T_CONSTANT_ENCAPSED_STRING) continue;
+              $j = $i + 1;
+              while ($j < $count && is_array($tokens[$j]) && in_array($tokens[$j][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) $j++;
+              if ($j >= $count || !is_array($tokens[$j]) || $tokens[$j][0] !== T_DOUBLE_ARROW) continue;
+              $key = stripslashes(substr($tokens[$i][1], 1, -1));
+              if (preg_match('/^(?:VK|MCP)_[A-Z0-9_]+$/D', $key)) $counts[$key] = ($counts[$key] ?? 0) + 1;
+          }
+          $duplicates = array_keys(array_filter($counts, static fn($n) => $n > 1));
+          echo 'CONFIG_DUPLICATE_KEY_NAMES='.($duplicates ? implode(',', $duplicates) : 'none')."\n";
+          PHP
       - name: Read VK ID error fields without credentials
         if: inputs.inspect_runtime && github.ref == 'refs/heads/feat/vk-id-user-token'
         run: |
