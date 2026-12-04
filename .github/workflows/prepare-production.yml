@@ -453,7 +453,7 @@ jobs:
           echo 'CONFIG_DUPLICATE_KEY_NAMES='.($duplicates ? implode(',', $duplicates) : 'none')."\n";
           PHP
       - name: Read VK ID error fields without credentials
-        if: inputs.inspect_runtime && github.ref == 'refs/heads/feat/vk-id-user-token'
+        if: inputs.inspect_runtime && (github.ref == 'refs/heads/feat/vk-id-user-token' || github.ref == 'refs/heads/codex/vk-id-config-name')
         run: |
           ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
           <?php
@@ -478,6 +478,31 @@ jobs:
               $value = preg_replace('/\\b(service_token|access_token|refresh_token|client_secret|code_verifier|code)\\b\\s*[:=]\\s*\\S+/i', '$1=[redacted]', $value);
               $value = preg_replace('/vk2\\.[A-Za-z0-9._-]+/', '[redacted-token]', $value);
               echo $key.'='.$value."\n";
+          }
+          PHP
+      - name: Read VK ID storage failure classification only
+        if: inputs.inspect_runtime && github.ref == 'refs/heads/codex/vk-id-config-name'
+        run: |
+          ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
+          <?php
+          $config = require '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
+          $dir = is_array($config) ? ($config['MCP_OAUTH_SESSION_DIR'] ?? '') : '';
+          $path = is_string($dir) && $dir !== '' ? rtrim($dir, '/').'/vkid_storage_error.log' : '';
+          if ($path === '' || !is_file($path) || !is_readable($path)) {
+              echo "VK_ID_STORAGE_LOG=missing\n";
+              exit;
+          }
+          $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+          $line = is_array($lines) ? end($lines) : false;
+          $entry = is_string($line) ? json_decode($line, true) : null;
+          if (!is_array($entry)) {
+              echo "VK_ID_STORAGE_LOG=unreadable_entry\n";
+              exit;
+          }
+          foreach (['stage', 'exception_class', 'sqlstate', 'driver_code'] as $key) {
+              if (!isset($entry[$key]) || !is_scalar($entry[$key])) continue;
+              $value = preg_match('/^[A-Za-z0-9_.-]{1,80}$/D', (string)$entry[$key]) ? (string)$entry[$key] : 'redacted';
+              echo 'VK_ID_STORAGE_'.$key.'='.$value."\n";
           }
           PHP
       - name: Report hosting egress addresses for VK ID allowlist

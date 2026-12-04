@@ -55,6 +55,24 @@ function sessionDir(): string
     return $dir;
 }
 
+function logStorageFailure(\Throwable $error): void
+{
+    $entry = [
+        'stage' => 'save_token',
+        'exception_class' => get_class($error),
+    ];
+    if ($error instanceof \PDOException) {
+        $entry['sqlstate'] = (string)$error->getCode();
+        $driverCode = $error->errorInfo[1] ?? null;
+        if (is_int($driverCode) || (is_string($driverCode) && ctype_digit($driverCode))) {
+            $entry['driver_code'] = (int)$driverCode;
+        }
+    }
+    $line = json_encode($entry, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
+    $path = sessionDir().'/vkid_storage_error.log';
+    if (@file_put_contents($path, $line, FILE_APPEND | LOCK_EX) !== false) @chmod($path, 0600);
+}
+
 function page(string $title, string $body): never
 {
     header('Content-Type: text/html; charset=utf-8');
@@ -120,12 +138,17 @@ if ($action === 'callback') {
         page('VK ID', '<h2>Ошибка обмена кода</h2>'.$serviceHint
             .'<p>VK ID не выдал токен. Проверьте: уровень конфиденциальности приложения, поле «IP-адрес сервера» в настройках приложения (должен быть внешний IP хостинга), сервисный ключ в config.php. Детали — в vkid_last_error.log рядом с OAuth-сессиями.</p>');
     }
-    $vkidStore->saveToken(
-        (string)$result['access_token'],
-        (string)$result['refresh_token'],
-        (int)$result['expires_in'],
-        (string)$result['device_id'],
-    );
+    try {
+        $vkidStore->saveToken(
+            (string)$result['access_token'],
+            (string)$result['refresh_token'],
+            (int)$result['expires_in'],
+            (string)$result['device_id'],
+        );
+    } catch (\Throwable $error) {
+        try { logStorageFailure($error); } catch (\Throwable) {}
+        throw $error;
+    }
     page('VK ID', '<h2>Готово</h2><p>Пользовательский токен получен и сохранён. Статистика, wall.getById и wall.edit теперь доступны через эндпоинт.</p>');
 }
 
