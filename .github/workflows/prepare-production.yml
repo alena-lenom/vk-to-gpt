@@ -400,6 +400,7 @@ jobs:
           $config = require $shared.'/config.php';
           $db = is_array($config) && is_string($config['MCP_OAUTH_DB'] ?? null) ? $config['MCP_OAUTH_DB'] : '';
           echo 'MCP_OAUTH_DB_CONFIGURED='.($db !== '' ? 'yes' : 'no')."\n";
+          if (function_exists('posix_geteuid')) echo 'PHP_CLI_EUID='.posix_geteuid()."\n";
           if ($db !== '') {
               echo 'MCP_OAUTH_DB_BASENAME='.basename($db)."\n";
               $stat = @stat($db);
@@ -409,6 +410,15 @@ jobs:
                   echo 'MCP_OAUTH_DB_OWNER_UID='.(int)$stat['uid']."\n";
                   echo 'MCP_OAUTH_DB_GROUP_GID='.(int)$stat['gid']."\n";
                   echo 'MCP_OAUTH_DB_WRITABLE_BY_CLI='. (is_writable($db) ? 'yes' : 'no')."\n";
+                  try {
+                      $pdo = new PDO('sqlite:'.$db, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                      $pdo->exec('BEGIN IMMEDIATE');
+                      $pdo->exec('ROLLBACK');
+                      echo "MCP_OAUTH_DB_WRITE_LOCK=ok\n";
+                  } catch (Throwable $error) {
+                      $state = $error instanceof PDOException ? (string)$error->getCode() : 'unknown';
+                      echo 'MCP_OAUTH_DB_WRITE_LOCK=failed SQLSTATE='.$state."\n";
+                  }
               }
               $parent = dirname($db);
               $parentStat = @stat($parent);
