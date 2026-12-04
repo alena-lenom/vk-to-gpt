@@ -164,7 +164,7 @@ $communityRead=new VkClient(null,null,function($url,$body) use (&$communityReads
 },communityToken:'fake-community');
 check($communityRead->call('groups.getById',['group_ids'=>'2'])===['groups'=>[['id'=>2]]]);
 check($communityReads[0]['access_token']==='fake-community');
-rejects(fn()=>$communityRead->call('wall.get',['owner_id'=>-2]),'VK_SERVICE_KEY or VK_USER_TOKEN');
+rejects(fn()=>$communityRead->call('wall.get',['owner_id'=>-2]),'VK_ID_SERVICE_TOKEN or VK_USER_TOKEN');
 rejects(fn()=>$communityRead->call('stats.get',['group_id'=>2]),'VK_USER_TOKEN');
 check(count($communityReads)===1);
 $preferred=[];
