@@ -435,6 +435,7 @@ jobs:
                       $columns = $schemaDb->query('PRAGMA table_info(vkid_tokens)')->fetchAll(PDO::FETCH_COLUMN, 1);
                       $expectedColumns = ['id', 'access_token', 'refresh_token', 'device_id', 'expires_at', 'updated_at'];
                       echo 'VKID_TABLE_SCHEMA='.($columns === $expectedColumns ? 'matches' : ($columns ? 'differs' : 'missing'))."\n";
+                      if ($columns) echo 'VKID_TABLE_COLUMNS='.implode(',', $columns)."\n";
                   } catch (Throwable) {
                       echo "VKID_TABLE_SCHEMA=unreadable\n";
                   }
