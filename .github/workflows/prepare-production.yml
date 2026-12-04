@@ -30,6 +30,7 @@ permissions:
 concurrency:
   group: vk-to-gpt-production
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
