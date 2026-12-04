@@ -82,8 +82,8 @@ function buildServer(VkClient $client, string $sessionDirectory): Server
                 } catch (\Throwable $error) {
                     $missingToken = !$isWrite && in_array($error->getMessage(), [
                         'VK_USER_TOKEN is not configured',
-                        'VK_SERVICE_KEY or VK_USER_TOKEN is not configured',
-                        'VK_SERVICE_KEY, VK_USER_TOKEN, or VK_COMMUNITY_TOKEN is not configured',
+                        'VK_ID_SERVICE_TOKEN or VK_USER_TOKEN is not configured',
+                        'VK_ID_SERVICE_TOKEN, VK_USER_TOKEN, or VK_COMMUNITY_TOKEN is not configured',
                     ], true);
                     return CallToolResult::error([new TextContent($isWrite
                         ? 'VK write failed (unconfigured, unavailable, denied, or failed; check the wall before retrying)'
