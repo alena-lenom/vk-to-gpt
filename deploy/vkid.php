@@ -31,7 +31,13 @@ try {
         }
     }
     require $base.'/app/public/vkid.php';
-} catch (Throwable) {
+} catch (Throwable $e) {
     http_response_code(503);
+    // Diagnostics: the previously swallowed exception is now persisted server-side.
+    @file_put_contents(
+        '/var/www/u3641285/data/vk-to-gpt/shared/vkid_entry_error.log',
+        date('c').' '.get_class($e).': '.$e->getMessage().' @ '.$e->getFile().':'.$e->getLine()."\n",
+        FILE_APPEND | LOCK_EX
+    );
     echo 'VK ID unavailable';
 }
