@@ -443,6 +443,55 @@ jobs:
               exit(1);
           }
           PHP
+      - name: Preflight private Callback hardlink and installed handler fingerprint
+        run: |
+          set -euo pipefail
+          ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
+          <?php
+          ini_set('display_errors', '0');
+          $temp = null;
+          $linked = null;
+          $ok = false;
+          try {
+              $config = require '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
+              $directory = is_array($config) ? ($config['VK_SAPI_EVENTS_DIR'] ?? null) : null;
+              $root = is_string($directory) && str_starts_with($directory, '/')
+                  && !is_link($directory) ? realpath($directory) : false;
+              $webroot = '/var/www/u3641285/data/www/vk.tattoomystery.ru';
+              if ($root === false || !is_dir($root) || !is_writable($root)
+                  || $root === $webroot || str_starts_with($root.'/', $webroot.'/')) {
+                  throw new RuntimeException('Invalid private event directory');
+              }
+              $installed = $webroot.'/callback.php';
+              $source = is_file($installed) && !is_link($installed)
+                  && is_readable($installed) ? file_get_contents($installed) : false;
+              if (!is_string($source)) throw new RuntimeException('Cannot inspect callback');
+              echo 'callback_installed_git_blob='.
+                  hash('sha1', 'blob '.strlen($source)."\0".$source)."\n";
+              $temp = @tempnam($root, 'cb-link-preflight-');
+              if (!is_string($temp) || dirname($temp) !== $root)
+                  throw new RuntimeException('Private probe file unavailable');
+              $linked = $temp.'.link-probe';
+              if (file_exists($linked) || is_link($linked))
+                  throw new RuntimeException('Probe target collision');
+              $probe = 'synthetic-probe-'.bin2hex(random_bytes(8));
+              if (@file_put_contents($temp, $probe, LOCK_EX) !== strlen($probe))
+                  throw new RuntimeException('Cannot write isolated probe');
+              if (!@link($temp, $linked))
+                  throw new RuntimeException('Private hardlink unsupported');
+              if (@link($temp, $linked) !== false || @file_get_contents($linked) !== $probe
+                  || @fileinode($temp) !== @fileinode($linked))
+                  throw new RuntimeException('No-clobber or file integrity failed');
+              $ok = true;
+          } catch (Throwable) {
+              echo "callback_hardlink_preflight=failed\n";
+          } finally {
+              if (is_string($linked) && is_file($linked)) @unlink($linked);
+              if (is_string($temp) && is_file($temp)) @unlink($temp);
+          }
+          if (!$ok) exit(1);
+          echo "callback_hardlink_preflight=pass\n";
+          PHP
       - name: Read VK Callback server status without exposing its secrets
         run: |
           set -euo pipefail
