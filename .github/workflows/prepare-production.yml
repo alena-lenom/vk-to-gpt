@@ -207,6 +207,22 @@ jobs:
               exit(1);
           }
           PHP
+          # Prevent overwriting a different production Callback revision.
+          # The installed Git blob was checked in the private hardlink preflight.
+          ssh "$target" /opt/php/8.4/bin/php <<'PHP'
+          <?php
+          ini_set('display_errors', '0');
+          $file = '/var/www/u3641285/data/www/vk.tattoomystery.ru/callback.php';
+          $bytes = is_file($file) && !is_link($file) && is_readable($file)
+              ? file_get_contents($file) : false;
+          $installed = is_string($bytes)
+              ? hash('sha1', 'blob '.strlen($bytes)."\0".$bytes) : '';
+          if (!hash_equals('90ac542eebf05c3bd5ac37aa6663e6514c4131bd', $installed)) {
+              fwrite(STDERR, "Callback baseline changed; guarded release refused\n");
+              exit(1);
+          }
+          echo "callback_baseline=verified\n";
+          PHP
           (cd artifact && sha256sum -c SHA256SUMS)
           stage2=$(ssh "$target" 'umask 077; mktemp -d /tmp/vk-to-gpt-callback.XXXXXXXX')
           [[ $stage2 =~ ^/tmp/vk-to-gpt-callback\.[a-zA-Z0-9]{8}$ ]]
