@@ -267,6 +267,20 @@ jobs:
           fi
           ssh "$target" bash "$stage2/update-webroot-file.sh" apply "$webroot" "$stage2" "$GITHUB_SHA" callback.php
           callback_applied=true
+          ssh "$target" /opt/php/8.4/bin/php <<'PHP'
+          <?php
+          ini_set('display_errors', '0');
+          $file = '/var/www/u3641285/data/www/vk.tattoomystery.ru/callback.php';
+          $bytes = is_file($file) && !is_link($file) && is_readable($file)
+              ? file_get_contents($file) : false;
+          $installed = is_string($bytes)
+              ? hash('sha1', 'blob '.strlen($bytes)."\0".$bytes) : '';
+          if (!hash_equals('2eebbd2ff0bf493874e7da6057c4093c2a4c9c04', $installed)) {
+              fwrite(STDERR, "Callback release integrity failed; rollback required\n");
+              exit(1);
+          }
+          echo "callback_new_code=verified\n";
+          PHP
           code=$(curl -s -o /dev/null -w '%{http_code}' https://vk.tattoomystery.ru/callback.php)
           [[ $code == 400 ]]
           # Check live VK handshake against private config without printing its value.
