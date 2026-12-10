@@ -99,7 +99,8 @@ final class VkClient
                 $allowedTypes[] = 'group';
             }
         } elseif (str_starts_with($method, 'partnerStats.')) {
-            $preferredTypes = ['group', 'user'];
+            $ownerId = $params['owner_id'] ?? null;
+            $preferredTypes = is_int($ownerId) && $ownerId > 0 ? ['user'] : ['group', 'user'];
         } elseif (in_array($method, ['stats.get', 'stats.getPostReach'], true)) {
             $preferredTypes = ['user'];
         } elseif (in_array($method, ['wall.get', 'wall.getById', 'wall.getComments'], true)) {

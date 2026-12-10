@@ -28,6 +28,13 @@ final class ReadOnlyTools
         };
         $optional = static fn (string $key, int $min, int $max, mixed $default = null) =>
             array_key_exists($key, $args) ? $int($key, $min, $max) : $default;
+        $timestamp = static function (string $key) use ($args): string {
+            $value = $args[$key] ?? null;
+            if (!is_string($value) || !preg_match('/^(0|[1-9][0-9]{0,9})$/D', $value) || (int) $value > 4102444800) {
+                throw new \InvalidArgumentException('Invalid '.$key);
+            }
+            return $value;
+        };
         $enum = static function (string $key, array $values, mixed $default) use ($args): mixed {
             $value = array_key_exists($key, $args) ? $args[$key] : $default;
             if ($value !== null && !in_array($value, $values, true)) {
@@ -45,6 +52,21 @@ final class ReadOnlyTools
             }
             return trim($value);
         };
+        $csv = static function (string $key, array $allowed) use ($args): ?string {
+            if (!array_key_exists($key, $args)) {
+                return null;
+            }
+            $value = $args[$key];
+            if (!is_string($value) || strlen($value) > 256 || $value === '') {
+                throw new \InvalidArgumentException('Invalid '.$key);
+            }
+            foreach (explode(',', $value) as $item) {
+                if (!in_array($item, $allowed, true)) {
+                    throw new \InvalidArgumentException('Invalid '.$key);
+                }
+            }
+            return $value;
+        };
         $personalOwnerId ??= getenv('VK_PERSONAL_OWNER_ID') ?: null;
         $communityId ??= getenv('VK_COMMUNITY_ID') ?: null;
         $configuredId = static function (?string $value): ?int {
@@ -59,6 +81,13 @@ final class ReadOnlyTools
                 && ($communityGroupId === null || $ownerId !== -$communityGroupId)) {
                 throw new \InvalidArgumentException('Target is not configured');
             }
+        };
+        $targetOwner = static function (?string $target) use ($personalId, $communityGroupId): int {
+            return match ($target) {
+                'personal' => $personalId ?? throw new \InvalidArgumentException('Personal target is not configured'),
+                'community' => -($communityGroupId ?? throw new \InvalidArgumentException('Community target is not configured')),
+                default => throw new \InvalidArgumentException('Invalid target'),
+            };
         };
         $content = static function (array $supportedTypes) use ($enum, $ids): array {
             $type = $enum('content_type', $supportedTypes, null);
@@ -92,23 +121,27 @@ final class ReadOnlyTools
                 'interval' => $enum('interval', ['day', 'week', 'month', 'year', 'all'], 'day'),
             ]],
             'vk_partner_stats_general_total' => ['partnerStats.getGeneralStatsTotal', [
-                'owner_id' => -$group(),
-                'timestamp_from' => $int('timestamp_from', 0, 4102444800),
-                'timestamp_to' => $int('timestamp_to', 0, 4102444800),
+                'owner_id' => $targetOwner($enum('target', ['personal', 'community'], null)),
+                'timestamp_from' => $timestamp('timestamp_from'),
+                'timestamp_to' => $timestamp('timestamp_to'),
+                'filters' => $csv('filters', ['owner', 'post', 'clip', 'video', 'story']),
+                'fields' => $csv('fields', ['reach', 'views', 'views_sex', 'views_age', 'views_sex_age', 'views_cities', 'views_countries', 'likes', 'comments', 'shares', 'hides', 'subscribe_action', 'unsubscribe_action', 'friend_action', 'unfriend_action']),
             ]],
             'vk_partner_stats_general_by_period' => ['partnerStats.getGeneralStatsByPeriod', [
                 'owner_id' => -$group(),
-                'timestamp_from' => $int('timestamp_from', 0, 4102444800),
-                'timestamp_to' => $int('timestamp_to', 0, 4102444800),
+                'timestamp_from' => $timestamp('timestamp_from'),
+                'timestamp_to' => $timestamp('timestamp_to'),
                 'interval' => $enum('interval', ['day', 'week', 'month'], null),
+                'filters' => $csv('filters', ['owner', 'post', 'clip', 'video', 'story']),
+                'fields' => $csv('fields', ['reach', 'views', 'likes', 'comments', 'shares', 'hides', 'subscribe_action', 'unsubscribe_action']),
             ]],
             'vk_partner_stats_content_all_time' => ['partnerStats.getContentStatsAllTime', [
-                'owner_id' => -$group(),
+                'owner_id' => $targetOwner($enum('target', ['personal', 'community'], null)),
             ] + $content(['post', 'story'])],
             'vk_partner_stats_content_by_period' => ['partnerStats.getContentStatsByPeriod', [
                 'owner_id' => -$group(),
-                'timestamp_from' => $int('timestamp_from', 0, 4102444800),
-                'timestamp_to' => $int('timestamp_to', 0, 4102444800),
+                'timestamp_from' => $timestamp('timestamp_from'),
+                'timestamp_to' => $timestamp('timestamp_to'),
             ] + $content(['post', 'clip', 'video', 'story'])],
         };
         switch ($name) {
@@ -149,11 +182,19 @@ final class ReadOnlyTools
                 }
                 break;
         }
-        if (isset($params['timestamp_from'], $params['timestamp_to']) && $params['timestamp_from'] > $params['timestamp_to']) {
+        if (isset($params['timestamp_from'], $params['timestamp_to']) && (int) $params['timestamp_from'] > (int) $params['timestamp_to']) {
             throw new \InvalidArgumentException('Invalid period');
         }
         if (str_starts_with($name, 'vk_partner_stats_')) {
-            if ($communityGroupId === null || $params['owner_id'] !== -$communityGroupId) {
+            if (in_array($name, ['vk_partner_stats_general_total', 'vk_partner_stats_content_all_time'], true)) {
+                $assertOwner($params['owner_id']);
+                if ($params['owner_id'] > 0 && isset($params['filters'])) {
+                    throw new \InvalidArgumentException('Filters are only supported for community statistics');
+                }
+                if ($name === 'vk_partner_stats_content_all_time' && $params['owner_id'] > 0 && $params['content_type'] === 'post') {
+                    throw new \InvalidArgumentException('Post statistics are only supported for communities');
+                }
+            } elseif ($communityGroupId === null || $params['owner_id'] !== -$communityGroupId) {
                 throw new \InvalidArgumentException('Target is not configured');
             }
             if (isset($params['timestamp_from'], $params['timestamp_to'])
@@ -164,7 +205,7 @@ final class ReadOnlyTools
                     $name === 'vk_partner_stats_general_by_period' && $params['interval'] === 'month' => 366 * 86400,
                     default => 366 * 86400,
                 };
-                if ($params['timestamp_to'] - $params['timestamp_from'] > $maxSeconds) {
+                if ((int) $params['timestamp_to'] - (int) $params['timestamp_from'] > $maxSeconds) {
                     throw new \InvalidArgumentException('Period exceeds the supported maximum');
                 }
             }
