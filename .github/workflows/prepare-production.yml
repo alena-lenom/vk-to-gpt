@@ -91,7 +91,7 @@ jobs:
     env:
       PROD_HOST: ${{ secrets.PROD_HOST }}
       PROD_USER: ${{ secrets.PROD_USER }}
-      BASELINE: 66726f80564dafe24adab25dd01bd113477231b5
+      BASELINE: 1006f812a62e9500ef452b9d48309e1decfaa04a
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
