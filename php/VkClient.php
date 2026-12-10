@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace VkToGpt;
 
+use RuntimeException;
+
 final class VkApiException extends \RuntimeException
 {
     public function __construct(
@@ -20,6 +22,8 @@ final class VkClient
     private const METHODS = [
         'users.get', 'groups.getById', 'wall.get', 'wall.getById',
         'wall.getComments', 'stats.get', 'stats.getPostReach',
+        'partnerStats.getGeneralStatsTotal', 'partnerStats.getGeneralStatsByPeriod',
+        'partnerStats.getContentStatsAllTime', 'partnerStats.getContentStatsByPeriod',
     ];
     private const WRITES = ['wall.post', 'wall.edit', 'wall.createComment'];
 
@@ -37,6 +41,10 @@ final class VkClient
         'wall.getComments' => ['user', 'service'],
         'stats.get' => ['user'],
         'stats.getPostReach' => ['user'],
+        'partnerStats.getGeneralStatsTotal' => ['group', 'user'],
+        'partnerStats.getGeneralStatsByPeriod' => ['group', 'user'],
+        'partnerStats.getContentStatsAllTime' => ['group', 'user'],
+        'partnerStats.getContentStatsByPeriod' => ['group', 'user'],
         'wall.post' => ['user'],
         'wall.edit' => ['user'],
         'wall.createComment' => ['user', 'group'],
@@ -92,6 +100,9 @@ final class VkClient
             if ($method === 'wall.post' && $writeTarget === 'community') {
                 $allowedTypes[] = 'group';
             }
+        } elseif (str_starts_with($method, 'partnerStats.')) {
+            $ownerId = $params['owner_id'] ?? null;
+            $preferredTypes = is_int($ownerId) && $ownerId > 0 ? ['user'] : ['group', 'user'];
         } elseif (in_array($method, ['stats.get', 'stats.getPostReach'], true)) {
             $preferredTypes = ['user'];
         } elseif (in_array($method, ['wall.get', 'wall.getById', 'wall.getComments'], true)) {
