@@ -146,15 +146,17 @@
   },
   {
     "name": "vk_partner_stats_general_total",
-    "description": "Read aggregate statistics for the configured community within a bounded time range (VK partnerStats API)",
+    "description": "Read aggregate statistics for the configured personal profile or community within a time range",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "group_id": { "type": "integer", "minimum": 1 },
-        "timestamp_from": { "type": "integer", "minimum": 0 },
-        "timestamp_to": { "type": "integer", "minimum": 0 }
+        "target": { "type": "string", "enum": ["personal", "community"] },
+        "timestamp_from": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,9})$", "maxLength": 10 },
+        "timestamp_to": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,9})$", "maxLength": 10 },
+        "filters": { "type": "string", "maxLength": 256, "pattern": "^(owner|post|clip|video|story)(,(owner|post|clip|video|story))*$" },
+        "fields": { "type": "string", "maxLength": 256, "pattern": "^(reach|views|views_sex|views_age|views_sex_age|views_cities|views_countries|likes|comments|shares|hides|subscribe_action|unsubscribe_action|friend_action|unfriend_action)(,(reach|views|views_sex|views_age|views_sex_age|views_cities|views_countries|likes|comments|shares|hides|subscribe_action|unsubscribe_action|friend_action|unfriend_action))*$" }
       },
-      "required": ["group_id", "timestamp_from", "timestamp_to"],
+      "required": ["target", "timestamp_from", "timestamp_to"],
       "additionalProperties": false
     }
   },
@@ -165,9 +167,11 @@
       "type": "object",
       "properties": {
         "group_id": { "type": "integer", "minimum": 1 },
-        "timestamp_from": { "type": "integer", "minimum": 0 },
-        "timestamp_to": { "type": "integer", "minimum": 0 },
-        "interval": { "type": "string", "enum": ["day", "week", "month"] }
+        "timestamp_from": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,9})$", "maxLength": 10 },
+        "timestamp_to": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,9})$", "maxLength": 10 },
+        "interval": { "type": "string", "enum": ["day", "week", "month"] },
+        "filters": { "type": "string", "maxLength": 256, "pattern": "^(owner|post|clip|video|story)(,(owner|post|clip|video|story))*$" },
+        "fields": { "type": "string", "maxLength": 256, "pattern": "^(reach|views|likes|comments|shares|hides|subscribe_action|unsubscribe_action)(,(reach|views|likes|comments|shares|hides|subscribe_action|unsubscribe_action))*$" }
       },
       "required": ["group_id", "timestamp_from", "timestamp_to", "interval"],
       "additionalProperties": false
@@ -175,15 +179,15 @@
   },
   {
     "name": "vk_partner_stats_content_all_time",
-    "description": "Read all-time statistics for a bounded batch of up to 100 configured-community posts or stories",
+    "description": "Read all-time statistics for up to 100 items on the configured personal profile or community",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "group_id": { "type": "integer", "minimum": 1 },
+        "target": { "type": "string", "enum": ["personal", "community"] },
         "content_type": { "type": "string", "enum": ["post", "story"] },
         "content_ids": { "type": "string", "maxLength": 2100 }
       },
-      "required": ["group_id", "content_type", "content_ids"],
+      "required": ["target", "content_type", "content_ids"],
       "additionalProperties": false
     }
   },
@@ -196,8 +200,8 @@
         "group_id": { "type": "integer", "minimum": 1 },
         "content_type": { "type": "string", "enum": ["post", "clip", "video", "story"] },
         "content_ids": { "type": "string", "maxLength": 2100 },
-        "timestamp_from": { "type": "integer", "minimum": 0 },
-        "timestamp_to": { "type": "integer", "minimum": 0 }
+        "timestamp_from": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,9})$", "maxLength": 10 },
+        "timestamp_to": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,9})$", "maxLength": 10 }
       },
       "required": ["group_id", "content_type", "content_ids", "timestamp_from", "timestamp_to"],
       "additionalProperties": false
