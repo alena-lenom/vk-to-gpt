@@ -22,7 +22,7 @@ function rejects(Closure $run, string $text): void {
 foreach ([false, '', ' ', "bad\ntoken"] as $secret) check(!VkToGpt\authorized($secret, 'Bearer fake'));
 foreach ([null, '', 'Basic fake', 'Bearer wrong', 'Bearer fake extra', 'Bearer fake,fake'] as $header) check(!VkToGpt\authorized('fake', $header));
 check(VkToGpt\authorized('fake', 'bearer fake'));
-check(count(Tools::definitions()) === 9);
+check(count(Tools::definitions()) === 13);
 $cases = [
     ['vk_wall_get', ['owner_id'=>-2], ['wall.get', ['owner_id'=>-2,'count'=>20]]],
     ['vk_wall_get', ['owner_id'=>1], ['wall.get', ['owner_id'=>1,'count'=>20]]],
@@ -34,6 +34,10 @@ $cases = [
     ['vk_groups_get_by_id', ['group_id'=>2], ['groups.getById',['group_ids'=>'2']]],
     ['vk_stats_get', ['group_id'=>2], ['stats.get',['group_id'=>2,'interval'=>'day']]],
     ['vk_post_reach', ['group_id'=>2,'post_ids'=>'3,4'], ['stats.getPostReach',['owner_id'=>-2,'post_ids'=>'3,4']]],
+    ['vk_partner_stats_general_total', ['group_id'=>2,'timestamp_from'=>100,'timestamp_to'=>200], ['partnerStats.getGeneralStatsTotal',['owner_id'=>-2,'timestamp_from'=>100,'timestamp_to'=>200]]],
+    ['vk_partner_stats_general_by_period', ['group_id'=>2,'timestamp_from'=>100,'timestamp_to'=>200,'interval'=>'week'], ['partnerStats.getGeneralStatsByPeriod',['owner_id'=>-2,'timestamp_from'=>100,'timestamp_to'=>200,'interval'=>'week']]],
+    ['vk_partner_stats_content_all_time', ['group_id'=>2,'content_type'=>'post','content_ids'=>'3,4'], ['partnerStats.getContentStatsAllTime',['owner_id'=>-2,'content_type'=>'post','content_ids'=>'3,4']]],
+    ['vk_partner_stats_content_by_period', ['group_id'=>2,'content_type'=>'video','content_ids'=>'3','timestamp_from'=>100,'timestamp_to'=>200], ['partnerStats.getContentStatsByPeriod',['owner_id'=>-2,'timestamp_from'=>100,'timestamp_to'=>200,'content_type'=>'video','content_ids'=>'3']]],
 ];
 foreach ($cases as [$name,$args,$expected]) check(Tools::resolve($name,$args) === $expected);
 foreach ([['owner_id'=>'1'],['owner_id'=>1.0],['owner_id'=>1,'count'=>101],['owner_id'=>1,'count'=>null],['owner_id'=>1,'filter'=>null],['owner_id'=>1,'access_token'=>'x'],['owner_id'=>1,'offset'=>10000001]] as $args) rejects(fn()=>Tools::resolve('vk_wall_get',$args), '');
@@ -44,6 +48,16 @@ rejects(fn()=>Tools::resolve('vk_sapi_wall_replies',['group_id'=>2,'limit'=>51])
 rejects(fn()=>Tools::resolve('__proto__',[]),'blocked');
 rejects(fn()=>Tools::resolve('vk_wall_post',[]),'blocked');
 rejects(fn()=>Tools::resolve('vk_stats_get',['group_id'=>2,'timestamp_from'=>2,'timestamp_to'=>1]),'period');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_total',['group_id'=>2,'timestamp_from'=>2,'timestamp_to'=>1]),'period');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_by_period',['group_id'=>2,'timestamp_from'=>0,'timestamp_to'=>2678401,'interval'=>'day']),'maximum');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_by_period',['group_id'=>2,'timestamp_from'=>0,'timestamp_to'=>15984001,'interval'=>'week']),'maximum');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_by_period',['group_id'=>2,'content_type'=>'post','content_ids'=>'1','timestamp_from'=>0,'timestamp_to'=>31622401]),'maximum');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_all_time',['group_id'=>2,'content_ids'=>'1']),'content_type');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_all_time',['group_id'=>2,'content_type'=>'post','content_ids'=>'1,0']),'content_ids');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_all_time',['group_id'=>2,'content_type'=>'video','content_ids'=>'1']),'content_type');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_all_time',['group_id'=>2,'content_type'=>'post','content_ids'=>implode(',',range(1,101))]),'content_ids');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_total',['group_id'=>999,'timestamp_from'=>1,'timestamp_to'=>2]),'configured');
+check(Tools::resolve('vk_partner_stats_general_total',['group_id'=>2,'timestamp_from'=>1,'timestamp_to'=>40000000])[1]['timestamp_to']===40000000);
 rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'1_2;wall.post']),'posts');
 rejects(fn()=>Tools::resolve('vk_wall_get',['owner_id'=>-999]),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_users_get',['user_ids'=>'2']),'Target is not configured');
@@ -124,6 +138,10 @@ $mappedClient->call('wall.getComments',['owner_id'=>1,'post_id'=>3]);
 $mappedClient->call('wall.getComments',['owner_id'=>-2,'post_id'=>3]);
 $mappedClient->call('stats.get',['group_id'=>2]);
 $mappedClient->call('stats.getPostReach',['owner_id'=>-2,'post_ids'=>'3']);
+$mappedClient->call('partnerStats.getGeneralStatsTotal',['owner_id'=>-2,'timestamp_from'=>1,'timestamp_to'=>2]);
+$mappedClient->call('partnerStats.getGeneralStatsByPeriod',['owner_id'=>-2,'timestamp_from'=>1,'timestamp_to'=>2,'interval'=>'day']);
+$mappedClient->call('partnerStats.getContentStatsAllTime',['owner_id'=>-2,'content_type'=>'post','content_ids'=>'3']);
+$mappedClient->call('partnerStats.getContentStatsByPeriod',['owner_id'=>-2,'content_type'=>'post','content_ids'=>'3','timestamp_from'=>1,'timestamp_to'=>2]);
 $mappedClient->call('wall.post',['owner_id'=>1,'message'=>'x'],'personal');
 $mappedClient->call('wall.post',['owner_id'=>-2,'message'=>'x'],'community');
 $mappedClient->call('wall.edit',['owner_id'=>1,'post_id'=>3,'message'=>'x'],'personal');
@@ -140,6 +158,10 @@ check($mappedActors === [
     ['wall.getComments','service-key'],
     ['stats.get','user-token'],
     ['stats.getPostReach','user-token'],
+    ['partnerStats.getGeneralStatsTotal','community-key'],
+    ['partnerStats.getGeneralStatsByPeriod','community-key'],
+    ['partnerStats.getContentStatsAllTime','community-key'],
+    ['partnerStats.getContentStatsByPeriod','community-key'],
     ['wall.post','user-token'],
     ['wall.post','community-key'],
     ['wall.edit','user-token'],
@@ -149,6 +171,7 @@ check($mappedActors === [
 foreach (['wall.delete','messages.send','__proto__','wall.get/../wall.post'] as $method) rejects(fn()=>$client->call($method),'blocked');
 check(count($requests)===3);
 rejects(fn()=>(new VkClient('fake',null))->call('stats.get'),'VK_USER_TOKEN');
+rejects(fn()=>(new VkClient('service',null))->call('partnerStats.getGeneralStatsTotal'),'VK_COMMUNITY_TOKEN or VK_USER_TOKEN');
 foreach ([fn()=>[200,'not-json fake-secret'],fn()=>[500,'fake-secret'],fn()=>[200,json_encode(['error'=>['error_code'=>'fake-secret','error_msg'=>'fake-secret','request_params'=>['fake-secret']]])],function(){throw new RuntimeException('fake-secret');}] as $fetch) {
     try { (new VkClient('fake-secret',null,$fetch))->call('wall.get'); throw new LogicException('Expected failure'); }
     catch (RuntimeException $e) { check(!str_contains($e->getMessage(),'fake-secret')); }
@@ -166,7 +189,8 @@ check($communityRead->call('groups.getById',['group_ids'=>'2'])===['groups'=>[['
 check($communityReads[0]['access_token']==='fake-community');
 rejects(fn()=>$communityRead->call('wall.get',['owner_id'=>-2]),'VK_SERVICE_KEY or VK_USER_TOKEN');
 rejects(fn()=>$communityRead->call('stats.get',['group_id'=>2]),'VK_USER_TOKEN');
-check(count($communityReads)===1);
+check($communityRead->call('partnerStats.getGeneralStatsTotal',['owner_id'=>-2,'timestamp_from'=>1,'timestamp_to'=>2])===['groups'=>[['id'=>2]]]);
+check($communityReads[1]['access_token']==='fake-community' && count($communityReads)===2);
 $preferred=[];
 $preferredFetch=function($url,$body) use (&$preferred) {parse_str($body,$params); $preferred[]=$params['access_token']; return [200,'{"response":[]}'];};
 (new VkClient('fake-service','fake-user',$preferredFetch,communityToken:'fake-community'))->call('groups.getById');

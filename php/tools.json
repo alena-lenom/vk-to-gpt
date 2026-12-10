@@ -145,8 +145,67 @@
     }
   },
   {
+    "name": "vk_partner_stats_general_total",
+    "description": "Read aggregate statistics for the configured community within a bounded time range (VK partnerStats API)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "group_id": { "type": "integer", "minimum": 1 },
+        "timestamp_from": { "type": "integer", "minimum": 0 },
+        "timestamp_to": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["group_id", "timestamp_from", "timestamp_to"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "vk_partner_stats_general_by_period",
+    "description": "Read aggregate statistics for the configured community by day, week, or month within VK period limits",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "group_id": { "type": "integer", "minimum": 1 },
+        "timestamp_from": { "type": "integer", "minimum": 0 },
+        "timestamp_to": { "type": "integer", "minimum": 0 },
+        "interval": { "type": "string", "enum": ["day", "week", "month"] }
+      },
+      "required": ["group_id", "timestamp_from", "timestamp_to", "interval"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "vk_partner_stats_content_all_time",
+    "description": "Read all-time statistics for a bounded batch of up to 100 configured-community posts or stories",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "group_id": { "type": "integer", "minimum": 1 },
+        "content_type": { "type": "string", "enum": ["post", "story"] },
+        "content_ids": { "type": "string", "maxLength": 2100 }
+      },
+      "required": ["group_id", "content_type", "content_ids"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "vk_partner_stats_content_by_period",
+    "description": "Read content statistics for the configured community within a maximum one-year time range",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "group_id": { "type": "integer", "minimum": 1 },
+        "content_type": { "type": "string", "enum": ["post", "clip", "video", "story"] },
+        "content_ids": { "type": "string", "maxLength": 2100 },
+        "timestamp_from": { "type": "integer", "minimum": 0 },
+        "timestamp_to": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["group_id", "content_type", "content_ids", "timestamp_from", "timestamp_to"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "vk_stats_get",
-    "description": "Read available statistics for the configured community (requires an eligible user token)",
+    "description": "DEPRECATED: legacy stats.get retires on 2026-12-11. Use vk_partner_stats_general_total or vk_partner_stats_general_by_period.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -181,7 +240,7 @@
   },
   {
     "name": "vk_post_reach",
-    "description": "Read available reach for posts in the configured community (token dependent)",
+    "description": "DEPRECATED: legacy stats.getPostReach retires on 2026-12-11. Use vk_partner_stats_content_all_time or vk_partner_stats_content_by_period.",
     "inputSchema": {
       "type": "object",
       "properties": {

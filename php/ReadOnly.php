@@ -60,6 +60,16 @@ final class ReadOnlyTools
                 throw new \InvalidArgumentException('Target is not configured');
             }
         };
+        $content = static function (array $supportedTypes) use ($enum, $ids): array {
+            $type = $enum('content_type', $supportedTypes, null);
+            if (!is_string($type)) {
+                throw new \InvalidArgumentException('Invalid content_type');
+            }
+            return [
+                'content_type' => $type,
+                'content_ids' => $ids('content_ids', 2100, '/^[1-9][0-9]{0,19}(,[1-9][0-9]{0,19}){0,99}$/D'),
+            ];
+        };
         $group = static fn () => $int('group_id', 1, 2147483647);
         $wall = static fn () => [
             'owner_id' => $int('owner_id', -2147483647, 2147483647),
@@ -81,6 +91,25 @@ final class ReadOnlyTools
                 'timestamp_to' => $optional('timestamp_to', 0, 4102444800),
                 'interval' => $enum('interval', ['day', 'week', 'month', 'year', 'all'], 'day'),
             ]],
+            'vk_partner_stats_general_total' => ['partnerStats.getGeneralStatsTotal', [
+                'owner_id' => -$group(),
+                'timestamp_from' => $int('timestamp_from', 0, 4102444800),
+                'timestamp_to' => $int('timestamp_to', 0, 4102444800),
+            ]],
+            'vk_partner_stats_general_by_period' => ['partnerStats.getGeneralStatsByPeriod', [
+                'owner_id' => -$group(),
+                'timestamp_from' => $int('timestamp_from', 0, 4102444800),
+                'timestamp_to' => $int('timestamp_to', 0, 4102444800),
+                'interval' => $enum('interval', ['day', 'week', 'month'], null),
+            ]],
+            'vk_partner_stats_content_all_time' => ['partnerStats.getContentStatsAllTime', [
+                'owner_id' => -$group(),
+            ] + $content(['post', 'story'])],
+            'vk_partner_stats_content_by_period' => ['partnerStats.getContentStatsByPeriod', [
+                'owner_id' => -$group(),
+                'timestamp_from' => $int('timestamp_from', 0, 4102444800),
+                'timestamp_to' => $int('timestamp_to', 0, 4102444800),
+            ] + $content(['post', 'clip', 'video', 'story'])],
         };
         switch ($name) {
             case 'vk_wall_get':
@@ -122,6 +151,23 @@ final class ReadOnlyTools
         }
         if (isset($params['timestamp_from'], $params['timestamp_to']) && $params['timestamp_from'] > $params['timestamp_to']) {
             throw new \InvalidArgumentException('Invalid period');
+        }
+        if (str_starts_with($name, 'vk_partner_stats_')) {
+            if ($communityGroupId === null || $params['owner_id'] !== -$communityGroupId) {
+                throw new \InvalidArgumentException('Target is not configured');
+            }
+            if (isset($params['timestamp_from'], $params['timestamp_to'])
+                && $name !== 'vk_partner_stats_general_total') {
+                $maxSeconds = match (true) {
+                    $name === 'vk_partner_stats_general_by_period' && $params['interval'] === 'day' => 31 * 86400,
+                    $name === 'vk_partner_stats_general_by_period' && $params['interval'] === 'week' => 184 * 86400,
+                    $name === 'vk_partner_stats_general_by_period' && $params['interval'] === 'month' => 366 * 86400,
+                    default => 366 * 86400,
+                };
+                if ($params['timestamp_to'] - $params['timestamp_from'] > $maxSeconds) {
+                    throw new \InvalidArgumentException('Period exceeds the supported maximum');
+                }
+            }
         }
         return [$method, array_filter($params, static fn ($value) => $value !== null)];
     }
