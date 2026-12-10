@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace VkToGpt;
 
+use RuntimeException;
+
 final class VkApiException extends \RuntimeException
 {
     public function __construct(
