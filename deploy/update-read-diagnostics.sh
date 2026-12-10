@@ -7,10 +7,15 @@ app=${2:?app required}
 stage=${3:?stage required}
 baseline=${4:?baseline required}
 revision=${5:?revision required}
+scope=${6:-analytics}
 
 [[ $baseline =~ ^[0-9a-f]{40}$ && $revision =~ ^[0-9a-f]{40}$ && $baseline != "$revision" ]]
 [[ -d $app && ! -L $app && -d $app/php && ! -L $app/php ]]
-existing=(php/WallCollector.php REVISION)
+case $scope in
+    analytics) existing=(php/WallCollector.php REVISION) ;;
+    partner-stats) existing=(php/ReadOnly.php php/VkClient.php php/tools.json REVISION) ;;
+    *) exit 2 ;;
+esac
 for file in "${existing[@]}"; do
     [[ -f $app/$file && ! -L $app/$file ]]
 done
@@ -41,7 +46,7 @@ case $operation in
         for file in "${existing[@]}"; do
             [[ -f $stage/$file && ! -L $stage/$file ]]
         done
-        mkdir -- "$stage/backup" "$stage/backup/php"
+        mkdir -p -- "$stage/backup/php"
         for file in "${existing[@]}"; do
             cp -p -- "$app/$file" "$stage/backup/$file"
         done
