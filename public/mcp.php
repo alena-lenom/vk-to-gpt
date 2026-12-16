@@ -83,15 +83,20 @@ try {
         }
         $stage = 'mcp_body';
         $input = fopen('php://input', 'rb');
-        $body = is_resource($input) ? stream_get_contents($input, 65537) : false;
-        if (!is_string($body) || strlen($body) > 65536) {
+        $body = is_resource($input) ? stream_get_contents($input, 6291457) : false;
+        if (!is_string($body) || strlen($body) > 6291456) {
             http_response_code(413);
             exit;
         }
         $rpc = json_decode($body, true);
-        if (is_array($rpc) && ($rpc['method'] ?? null) === 'tools/call') {
+        // Reject batch requests so every tool call is checked against its scope.
+        if (!is_array($rpc) || array_is_list($rpc) || !is_string($rpc['method'] ?? null)) {
+            http_response_code(400);
+            exit;
+        }
+        if (($rpc['method'] ?? null) === 'tools/call') {
             $tool = $rpc['params']['name'] ?? null;
-            if (in_array($tool, ['vk_wall_post', 'vk_wall_edit', 'vk_wall_create_comment'], true) && !in_array('vk.write', $scopes, true)) {
+            if (in_array($tool, ['vk_wall_post', 'vk_wall_edit', 'vk_wall_create_comment', 'vk_wall_post_photo'], true) && !in_array('vk.write', $scopes, true)) {
                 http_response_code(403);
                 exit;
             }
@@ -126,7 +131,7 @@ try {
     $transport = new StreamableHttpTransport($request, $factory, $factory, middleware: [
         new CorsMiddleware(),
         new DnsRebindingProtectionMiddleware(allowedHosts: [$host]),
-    ], maxBodyBytes: 65536);
+    ], maxBodyBytes: 6291456);
     $client = new VkToGpt\VkClient(getenv('VK_ID_SERVICE_TOKEN') ?: null, getenv('VK_USER_TOKEN') ?: null, communityToken: getenv('VK_COMMUNITY_TOKEN') ?: null);
     $response = VkToGpt\buildServer($client, $sessions)->run($transport);
     http_response_code($response->getStatusCode());
