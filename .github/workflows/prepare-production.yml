@@ -24,6 +24,10 @@ on:
         type: string
         required: false
         default: ''
+      read_media_probe:
+        description: Run fixed-target read-only story and video diagnostics
+        type: boolean
+        default: false
       deploy_app:
         description: Deploy application code (php/, public/) from this exact revision to production
         type: boolean
@@ -159,7 +163,7 @@ jobs:
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
 
   deploy-app:
-    if: inputs.deploy_app && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-wall-photo-vkid'
+    if: inputs.deploy_app && !inputs.read_media_probe && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-wall-photo-vkid'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -327,7 +331,7 @@ jobs:
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
 
   inspect-revision:
-    if: inputs.inspect_runtime && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-wall-photo-vkid'
+    if: inputs.inspect_runtime && !inputs.deploy_app && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-media-read'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -358,7 +362,7 @@ jobs:
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
 
   inspect-runtime:
-    if: (inputs.inspect_runtime || inputs.read_probe) && github.actor == 'alena-lenom' && (github.ref == 'refs/heads/feat/php-mcp-http' || github.ref == 'refs/heads/feat/vk-id-user-token')
+    if: inputs.read_media_probe && !inputs.inspect_runtime && !inputs.read_probe && !inputs.deploy_app && !inputs.publish && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-media-read'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -380,6 +384,10 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           printf '%s\n' 'Host *' '  BatchMode yes' '  IdentitiesOnly yes' '  StrictHostKeyChecking yes' '  ConnectTimeout 15' > "$HOME/.ssh/config"
           ssh-keygen -F "$PROD_HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+      - name: Probe fixed-target media without writing
+        run: |
+          set -euo pipefail
+          ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php < deploy/probe-media.php
       - name: Report configured credential names only
         if: inputs.inspect_runtime
         run: |
