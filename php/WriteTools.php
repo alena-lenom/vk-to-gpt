@@ -36,6 +36,20 @@ final class WriteTools
                 ],
             ],
             [
+                'name' => 'vk_video_save_link',
+                'description' => 'Save an externally hosted video link to the configured video library. Does not post to the wall.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => ['type' => 'string', 'enum' => ['personal', 'community']],
+                        'link' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 2048],
+                        'name' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 200],
+                    ],
+                    'required' => ['target', 'link', 'name'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
                 'name' => 'vk_wall_edit',
                 'description' => 'Edit the text of a post on the configured personal page or community wall.',
                 'inputSchema' => [
@@ -80,10 +94,6 @@ final class WriteTools
         if (!in_array($target, ['personal', 'community'], true)) {
             throw new \InvalidArgumentException('Invalid target');
         }
-        $message = $args['message'] ?? null;
-        if (!is_string($message) || trim($message) === '' || preg_match_all('/./us', $message, $matches) === false || count($matches[0]) > 16000) {
-            throw new \InvalidArgumentException('Invalid message');
-        }
         if ($target === 'personal') {
             if (!is_string($personalOwnerId) || !preg_match('/^[1-9][0-9]*$/D', $personalOwnerId)) {
                 throw new \InvalidArgumentException('Personal wall is not configured');
@@ -102,6 +112,26 @@ final class WriteTools
             $ownerId = -(int) $communityId;
         }
 
+        if ($name === 'vk_video_save_link') {
+            $link = $args['link'] ?? null;
+            $title = $args['name'] ?? null;
+            $url = is_string($link) ? parse_url($link) : false;
+            if (!is_string($link) || strlen($link) > 2048 || !is_array($url)
+                || strtolower($url['scheme'] ?? '') !== 'https' || empty($url['host'])
+                || isset($url['user']) || isset($url['pass']) || isset($url['fragment'])
+                || !is_string($title) || trim($title) === ''
+                || preg_match_all('/./us', $title, $chars) === false || count($chars[0]) > 200) {
+                throw new \InvalidArgumentException('Invalid video link or name');
+            }
+            $params = ['link' => $link, 'name' => trim($title), 'wallpost' => 0];
+            if ($target === 'community') $params['group_id'] = -$ownerId;
+            return ['video.save', $params, $target];
+        }
+
+        $message = $args['message'] ?? null;
+        if (!is_string($message) || trim($message) === '' || preg_match_all('/./us', $message, $matches) === false || count($matches[0]) > 16000) {
+            throw new \InvalidArgumentException('Invalid message');
+        }
         if ($name === 'vk_wall_create_comment') {
             $postId = $args['post_id'] ?? null;
             if (!is_int($postId) || $postId < 1 || $postId > 2147483647) {
