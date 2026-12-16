@@ -441,4 +441,27 @@ $vr = VkToGpt\VideoUpload::upload($vc,$vp,$vt,-2,base64_encode($mp4),
         return ['video_id'=>9];
     });
 check($vr === ['owner_id'=>-2,'video_id'=>9]);
+[$vsm,$vsp,$vst] = WriteTools::resolve('vk_story_publish_video',
+    ['target'=>'community','video_base64'=>base64_encode($mp4)],'1','2');
+check($vsm === 'stories.getVideoUploadServer' && $vsp === ['group_id'=>2]);
+$storyVideoCalls = [];
+$svc = new VkClient('service','user',function($url,$body) use (&$storyVideoCalls) {
+    parse_str($body,$p);
+    $method = basename($url);
+    $storyVideoCalls[] = [$method,$p];
+    return [200,json_encode(['response'=>match($method) {
+        'stories.getVideoUploadServer' => ['upload_url'=>'https://pu.vk.com/upload.php'],
+        'stories.save' => ['items'=>[['owner_id'=>-2,'id'=>11]]],
+        default => throw new RuntimeException('Unexpected method'),
+    }],JSON_THROW_ON_ERROR)];
+},communityToken:'group');
+$svr = VkToGpt\VideoUpload::story($svc,$vsp,$vst,-2,base64_encode($mp4),
+    function($url,$bytes,$mime,$field) use ($mp4) {
+        check($bytes === $mp4 && $mime === 'video/mp4' && $field === 'file');
+        return ['upload_result'=>'receipt'];
+    });
+check($svr === ['owner_id'=>-2,'id'=>11] && count($storyVideoCalls) === 2);
+check($storyVideoCalls[0][1]['access_token'] === 'group' && $storyVideoCalls[1][1]['access_token'] === 'group');
+rejects(fn()=>VkToGpt\VideoUpload::story($svc,['group_id'=>3],'community',-2,base64_encode($mp4)), 'target');
+check(count($storyVideoCalls) === 2);
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";
