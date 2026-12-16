@@ -85,7 +85,7 @@ final class PhotoPublisher
             try {
                 curl_setopt_array($curl, [
                     CURLOPT_POST => true,
-                    CURLOPT_POSTFIELDS => [$field => new \CURLFile($path, $mime, $mime === 'image/jpeg' ? 'photo.jpg' : 'photo.png')],
+                    CURLOPT_POSTFIELDS => [$field => new \CURLFile($path, $mime, match ($mime) { 'image/jpeg' => 'photo.jpg', 'image/png' => 'photo.png', 'video/mp4' => 'video.mp4', default => throw new \RuntimeException('Invalid upload MIME') })],
                     CURLOPT_RETURNTRANSFER => true,
                     CURLOPT_CONNECTTIMEOUT => 5,
                     CURLOPT_TIMEOUT => 60,
