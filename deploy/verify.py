@@ -1,7 +1,7 @@
 """Verify the deployed transport; no VK calls and no secret output."""
 import hashlib, json, pathlib, sys, urllib.request, urllib.error
 BASE = 'https://vk.tattoomystery.ru'
-EXPECTED_WRITE_TOOLS = ["vk_wall_post", "vk_wall_post_photo", "vk_video_save_link", "vk_wall_edit", "vk_wall_create_comment"]
+EXPECTED_WRITE_TOOLS = ["vk_wall_post", "vk_wall_post_photo", "vk_video_save_link", "vk_story_publish_photo", "vk_wall_edit", "vk_wall_create_comment"]
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs): return None
 opener = urllib.request.build_opener(NoRedirect)
