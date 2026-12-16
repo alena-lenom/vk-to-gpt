@@ -384,4 +384,22 @@ check($videos['items'] === [['owner_id'=>-2,'id'=>7,'views'=>0]] && $videos['nex
 check($videos['coverage'] === 'PARTIAL' && $videos['skipped_records'] === 1);
 check($mediaActors === [['group','stories.get'],['user','video.get']]);
 rejects(fn()=>VkToGpt\MediaReader::read($mediaClient,'wall.post',['owner_id'=>1]),'Invalid media');
+// Video link saving is target-bound and never publishes to the wall.
+[$videoMethod, $videoParams, $videoTarget] = WriteTools::resolve('vk_video_save_link',
+    ['target'=>'community','link'=>'https://example.com/video','name'=>'Video'], '1', '2');
+check($videoMethod === 'video.save' && $videoTarget === 'community');
+check($videoParams === ['link'=>'https://example.com/video','name'=>'Video','wallpost'=>0,'group_id'=>2]);
+rejects(fn()=>WriteTools::resolve('vk_video_save_link',
+    ['target'=>'personal','link'=>'http://example.com/video','name'=>'Video'], '1', '2'), 'video link');
+rejects(fn()=>WriteTools::resolve('vk_video_save_link',
+    ['target'=>'personal','link'=>'https://example.com/video','name'=>'Video','group_id'=>9], '1', '2'), 'Unknown argument');
+$videoCalls = [];
+$videoClient = new VkClient('service', 'user', function($url,$body) use (&$videoCalls) {
+    parse_str($body,$params);
+    $videoCalls[] = [basename($url), $params];
+    return [200, '{"response":{"owner_id":-2,"video_id":7}}'];
+}, communityToken:'group');
+$videoClient->call($videoMethod,$videoParams,$videoTarget);
+check($videoCalls[0][0] === 'video.save' && $videoCalls[0][1]['access_token'] === 'user'
+    && $videoCalls[0][1]['group_id'] === '2');
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";
