@@ -429,7 +429,7 @@ check(count($storyCalls) === 2);
 require_once __DIR__.'/../../php/VideoUpload.php';
 $mp4 = pack('N',16).'ftypisom'.pack('N',0).pack('N',8).'moov'.pack('N',9).'mdat'.'x';
 check(VkToGpt\VideoUpload::decode(base64_encode($mp4)) === $mp4);
-rejects(fn()=>VkToGpt\VideoUpload::decode(base64_encode('not video')), 'video');
+rejects(fn()=>VkToGpt\VideoUpload::decode(base64_encode('not video')), 'MP4');
 [$vm,$vp,$vt] = WriteTools::resolve('vk_video_upload',['target'=>'community','name'=>'Video','video_base64'=>base64_encode($mp4)],'1','2');
 check($vm === 'video.save' && $vp['group_id'] === 2 && $vp['wallpost'] === 0);
 $vc = new VkClient('service','user',function() {
