@@ -328,4 +328,16 @@ check($photoCalls[0][1]['group_id'] === '2' && $photoCalls[0][1]['access_token']
 check($photoCalls[1][1]['group_id'] === '2' && $photoCalls[2][1]['attachments'] === 'photo-2_42');
 rejects(fn()=>VkToGpt\PhotoPublisher::publish($photoClient, $params, $target, 'invalid!'), 'photo');
 check(count($photoCalls) === 3);
+$badUrlCalls = 0;
+$badUrlClient = new VkClient('service', 'user', function() {
+    return [200, '{"response":{"upload_url":"https://vk.com.evil.example/upload"}}'];
+});
+try {
+    VkToGpt\PhotoPublisher::publish($badUrlClient, $params, $target, $png,
+        function() use (&$badUrlCalls) { ++$badUrlCalls; return []; });
+    throw new RuntimeException('Expected invalid upload address');
+} catch (RuntimeException $error) {
+    check($error->getMessage() === 'Invalid VK upload address');
+}
+check($badUrlCalls === 0);
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";
