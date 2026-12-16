@@ -3,7 +3,16 @@ import {readFileSync} from 'node:fs';
 import {TOOLS} from '../../src/read-only.js';
 
 const phpTools = JSON.parse(readFileSync(new URL('../../php/tools.json', import.meta.url)));
-assert.deepEqual(phpTools.filter(({name}) => !['vk_wall_collect', 'vk_sapi_wall_replies'].includes(name)).map(({name}) => name), TOOLS.map(({name}) => name));
+const phpOnlyTools = [
+  'vk_wall_collect',
+  'vk_sapi_wall_replies',
+  'vk_partner_stats_general_total',
+  'vk_partner_stats_general_by_period',
+  'vk_partner_stats_content_all_time',
+  'vk_partner_stats_content_by_period',
+];
+assert.deepEqual(phpTools.filter(({name}) => !phpOnlyTools.includes(name)).map(({name}) => name), TOOLS.map(({name}) => name));
+for (const name of phpOnlyTools.slice(2)) assert.ok(phpTools.some((tool) => tool.name === name), `Missing PHP-only tool ${name}`);
 const collector = phpTools.find(({name}) => name === 'vk_wall_collect');
 assert.ok(collector, 'PHP-only bounded wall collector must be exposed');
 assert.equal(collector.inputSchema.properties.limit.maximum, 300);

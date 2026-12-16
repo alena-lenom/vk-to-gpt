@@ -67,12 +67,12 @@ with tempfile.TemporaryDirectory(prefix='vk-mcp-') as sessions:
                 body = next(line[5:].strip() for line in body.splitlines() if line.startswith('data:'))
             tools = json.loads(body)['result']['tools']
             expected = json.loads((root / 'php/tools.json').read_text())
-            expected_names = [t['name'] for t in expected] + ['vk_wall_post', 'vk_wall_edit', 'vk_wall_create_comment']
+            expected_names = [t['name'] for t in expected] + ['vk_wall_post', 'vk_wall_post_photo', 'vk_wall_edit', 'vk_wall_create_comment']
             assert [t['name'] for t in tools] == expected_names
             indexed = {t['name']: t for t in tools}
             assert all(indexed[t['name']]['annotations']['readOnlyHint'] for t in expected)
-            assert all(not indexed[name]['annotations']['readOnlyHint'] and not indexed[name]['annotations']['idempotentHint'] for name in ['vk_wall_post', 'vk_wall_edit', 'vk_wall_create_comment'])
-            print(f'HTTP: initialize + tools/list returned {len(expected)} read tools and three bounded write tools')
+            assert all(not indexed[name]['annotations']['readOnlyHint'] and not indexed[name]['annotations']['idempotentHint'] for name in ['vk_wall_post', 'vk_wall_post_photo', 'vk_wall_edit', 'vk_wall_create_comment'])
+            print(f'HTTP: initialize + tools/list returned {len(expected)} read tools and four bounded write tools')
             # No VK credentials are configured in this isolated smoke environment.
             # The read tool must report the missing token without making a VK request.
             status, _, body = request(base, {
@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix='vk-mcp-') as sessions:
                 body = next(line[5:].strip() for line in body.splitlines() if line.startswith('data:'))
             tool_result = json.loads(body)['result']
             assert tool_result['isError'] is True, tool_result
-            assert tool_result['content'][0]['text'] == 'VK read failed: VK_SERVICE_KEY or VK_USER_TOKEN is not configured for wall.get', tool_result
+            assert tool_result['content'][0]['text'] == 'VK read failed: VK_ID_SERVICE_TOKEN or VK_USER_TOKEN is not configured for wall.get', tool_result
             print('HTTP: missing VK credential produces a safe, distinct read error')
 
         finally:

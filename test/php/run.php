@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require __DIR__.'/../../php/ReadOnly.php';
 require __DIR__.'/../../php/WriteTools.php';
+require __DIR__.'/../../php/PhotoPublisher.php';
+require __DIR__.'/../../php/VkIdTokenStore.php';
 require __DIR__.'/../../php/VkClient.php';
 require __DIR__.'/../../php/WallCollector.php';
 require __DIR__.'/../../php/SapiEventReader.php';
@@ -22,7 +24,7 @@ function rejects(Closure $run, string $text): void {
 foreach ([false, '', ' ', "bad\ntoken"] as $secret) check(!VkToGpt\authorized($secret, 'Bearer fake'));
 foreach ([null, '', 'Basic fake', 'Bearer wrong', 'Bearer fake extra', 'Bearer fake,fake'] as $header) check(!VkToGpt\authorized('fake', $header));
 check(VkToGpt\authorized('fake', 'bearer fake'));
-check(count(Tools::definitions()) === 9);
+check(count(Tools::definitions()) === 13);
 $cases = [
     ['vk_wall_get', ['owner_id'=>-2], ['wall.get', ['owner_id'=>-2,'count'=>20]]],
     ['vk_wall_get', ['owner_id'=>1], ['wall.get', ['owner_id'=>1,'count'=>20]]],
@@ -34,6 +36,12 @@ $cases = [
     ['vk_groups_get_by_id', ['group_id'=>2], ['groups.getById',['group_ids'=>'2']]],
     ['vk_stats_get', ['group_id'=>2], ['stats.get',['group_id'=>2,'interval'=>'day']]],
     ['vk_post_reach', ['group_id'=>2,'post_ids'=>'3,4'], ['stats.getPostReach',['owner_id'=>-2,'post_ids'=>'3,4']]],
+    ['vk_partner_stats_general_total', ['target'=>'community','timestamp_from'=>'100','timestamp_to'=>'200','filters'=>'owner,post','fields'=>'reach,views'], ['partnerStats.getGeneralStatsTotal',['owner_id'=>-2,'timestamp_from'=>'100','timestamp_to'=>'200','filters'=>'owner,post','fields'=>'reach,views']]],
+    ['vk_partner_stats_general_total', ['target'=>'personal','timestamp_from'=>'100','timestamp_to'=>'200'], ['partnerStats.getGeneralStatsTotal',['owner_id'=>1,'timestamp_from'=>'100','timestamp_to'=>'200']]],
+    ['vk_partner_stats_general_by_period', ['group_id'=>2,'timestamp_from'=>'100','timestamp_to'=>'200','interval'=>'week','filters'=>'post','fields'=>'reach,comments'], ['partnerStats.getGeneralStatsByPeriod',['owner_id'=>-2,'timestamp_from'=>'100','timestamp_to'=>'200','interval'=>'week','filters'=>'post','fields'=>'reach,comments']]],
+    ['vk_partner_stats_content_all_time', ['target'=>'community','content_type'=>'post','content_ids'=>'3,4'], ['partnerStats.getContentStatsAllTime',['owner_id'=>-2,'content_type'=>'post','content_ids'=>'3,4']]],
+    ['vk_partner_stats_content_all_time', ['target'=>'personal','content_type'=>'story','content_ids'=>'3'], ['partnerStats.getContentStatsAllTime',['owner_id'=>1,'content_type'=>'story','content_ids'=>'3']]],
+    ['vk_partner_stats_content_by_period', ['group_id'=>2,'content_type'=>'video','content_ids'=>'3','timestamp_from'=>'100','timestamp_to'=>'200'], ['partnerStats.getContentStatsByPeriod',['owner_id'=>-2,'timestamp_from'=>'100','timestamp_to'=>'200','content_type'=>'video','content_ids'=>'3']]],
 ];
 foreach ($cases as [$name,$args,$expected]) check(Tools::resolve($name,$args) === $expected);
 foreach ([['owner_id'=>'1'],['owner_id'=>1.0],['owner_id'=>1,'count'=>101],['owner_id'=>1,'count'=>null],['owner_id'=>1,'filter'=>null],['owner_id'=>1,'access_token'=>'x'],['owner_id'=>1,'offset'=>10000001]] as $args) rejects(fn()=>Tools::resolve('vk_wall_get',$args), '');
@@ -44,11 +52,25 @@ rejects(fn()=>Tools::resolve('vk_sapi_wall_replies',['group_id'=>2,'limit'=>51])
 rejects(fn()=>Tools::resolve('__proto__',[]),'blocked');
 rejects(fn()=>Tools::resolve('vk_wall_post',[]),'blocked');
 rejects(fn()=>Tools::resolve('vk_stats_get',['group_id'=>2,'timestamp_from'=>2,'timestamp_to'=>1]),'period');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_total',['target'=>'community','timestamp_from'=>'2','timestamp_to'=>'1']),'period');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_by_period',['group_id'=>2,'timestamp_from'=>'0','timestamp_to'=>'2678401','interval'=>'day']),'maximum');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_by_period',['group_id'=>2,'timestamp_from'=>'0','timestamp_to'=>'15984001','interval'=>'week']),'maximum');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_by_period',['group_id'=>2,'content_type'=>'post','content_ids'=>'1','timestamp_from'=>'0','timestamp_to'=>'31622401']),'maximum');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_all_time',['target'=>'community','content_ids'=>'1']),'content_type');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_all_time',['target'=>'community','content_type'=>'post','content_ids'=>'1,0']),'content_ids');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_all_time',['target'=>'community','content_type'=>'video','content_ids'=>'1']),'content_type');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_all_time',['target'=>'community','content_type'=>'post','content_ids'=>implode(',',range(1,101))]),'content_ids');
+rejects(fn()=>Tools::resolve('vk_partner_stats_content_all_time',['target'=>'personal','content_type'=>'post','content_ids'=>'1']),'only supported for communities');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_total',['target'=>'personal','timestamp_from'=>'1','timestamp_to'=>'2','filters'=>'post']),'only supported for community');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_by_period',['group_id'=>2,'timestamp_from'=>'1','timestamp_to'=>'2','interval'=>'day','fields'=>'reach,friend_action']),'fields');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_total',['target'=>'community','timestamp_from'=>1,'timestamp_to'=>'2']),'timestamp_from');
+rejects(fn()=>Tools::resolve('vk_partner_stats_general_total',['target'=>'community','timestamp_from'=>'1','timestamp_to'=>'4102444801']),'timestamp_to');
+check(Tools::resolve('vk_partner_stats_general_total',['target'=>'community','timestamp_from'=>'1','timestamp_to'=>'40000000'])[1]['timestamp_to']==='40000000');
 rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'1_2;wall.post']),'posts');
 rejects(fn()=>Tools::resolve('vk_wall_get',['owner_id'=>-999]),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_users_get',['user_ids'=>'2']),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'-2_3,1_4']),'one configured wall');
-check(count(WriteTools::definitions()) === 3);
+check(count(WriteTools::definitions()) === 4);
 check(WriteTools::resolve('vk_wall_post',['target'=>'personal','message'=>' Hello '],'123','456')[0] === 'wall.post');
 [$method,$params,$target] = WriteTools::resolve('vk_wall_post',['target'=>'community','message'=>'Text'],'123','456');
 check($method==='wall.post' && $target==='community' && $params['owner_id']===-456 && $params['from_group']===1);
@@ -124,6 +146,11 @@ $mappedClient->call('wall.getComments',['owner_id'=>1,'post_id'=>3]);
 $mappedClient->call('wall.getComments',['owner_id'=>-2,'post_id'=>3]);
 $mappedClient->call('stats.get',['group_id'=>2]);
 $mappedClient->call('stats.getPostReach',['owner_id'=>-2,'post_ids'=>'3']);
+$mappedClient->call('partnerStats.getGeneralStatsTotal',['owner_id'=>-2,'timestamp_from'=>1,'timestamp_to'=>2]);
+$mappedClient->call('partnerStats.getGeneralStatsByPeriod',['owner_id'=>-2,'timestamp_from'=>1,'timestamp_to'=>2,'interval'=>'day']);
+$mappedClient->call('partnerStats.getContentStatsAllTime',['owner_id'=>-2,'content_type'=>'post','content_ids'=>'3']);
+$mappedClient->call('partnerStats.getContentStatsByPeriod',['owner_id'=>-2,'content_type'=>'post','content_ids'=>'3','timestamp_from'=>1,'timestamp_to'=>2]);
+$mappedClient->call('partnerStats.getGeneralStatsTotal',['owner_id'=>123,'timestamp_from'=>'1','timestamp_to'=>'2']);
 $mappedClient->call('wall.post',['owner_id'=>1,'message'=>'x'],'personal');
 $mappedClient->call('wall.post',['owner_id'=>-2,'message'=>'x'],'community');
 $mappedClient->call('wall.edit',['owner_id'=>1,'post_id'=>3,'message'=>'x'],'personal');
@@ -140,6 +167,11 @@ check($mappedActors === [
     ['wall.getComments','service-key'],
     ['stats.get','user-token'],
     ['stats.getPostReach','user-token'],
+    ['partnerStats.getGeneralStatsTotal','community-key'],
+    ['partnerStats.getGeneralStatsByPeriod','community-key'],
+    ['partnerStats.getContentStatsAllTime','community-key'],
+    ['partnerStats.getContentStatsByPeriod','community-key'],
+    ['partnerStats.getGeneralStatsTotal','user-token'],
     ['wall.post','user-token'],
     ['wall.post','community-key'],
     ['wall.edit','user-token'],
@@ -149,6 +181,8 @@ check($mappedActors === [
 foreach (['wall.delete','messages.send','__proto__','wall.get/../wall.post'] as $method) rejects(fn()=>$client->call($method),'blocked');
 check(count($requests)===3);
 rejects(fn()=>(new VkClient('fake',null))->call('stats.get'),'VK_USER_TOKEN');
+rejects(fn()=>(new VkClient('service',null))->call('partnerStats.getGeneralStatsTotal'),'VK_COMMUNITY_TOKEN or VK_USER_TOKEN');
+rejects(fn()=>(new VkClient(null,null,communityToken:'community-only'))->call('partnerStats.getGeneralStatsTotal',['owner_id'=>1,'timestamp_from'=>'1','timestamp_to'=>'2']),'VK_USER_TOKEN');
 foreach ([fn()=>[200,'not-json fake-secret'],fn()=>[500,'fake-secret'],fn()=>[200,json_encode(['error'=>['error_code'=>'fake-secret','error_msg'=>'fake-secret','request_params'=>['fake-secret']]])],function(){throw new RuntimeException('fake-secret');}] as $fetch) {
     try { (new VkClient('fake-secret',null,$fetch))->call('wall.get'); throw new LogicException('Expected failure'); }
     catch (RuntimeException $e) { check(!str_contains($e->getMessage(),'fake-secret')); }
@@ -164,9 +198,10 @@ $communityRead=new VkClient(null,null,function($url,$body) use (&$communityReads
 },communityToken:'fake-community');
 check($communityRead->call('groups.getById',['group_ids'=>'2'])===['groups'=>[['id'=>2]]]);
 check($communityReads[0]['access_token']==='fake-community');
-rejects(fn()=>$communityRead->call('wall.get',['owner_id'=>-2]),'VK_SERVICE_KEY or VK_USER_TOKEN');
+rejects(fn()=>$communityRead->call('wall.get',['owner_id'=>-2]),'VK_ID_SERVICE_TOKEN or VK_USER_TOKEN');
 rejects(fn()=>$communityRead->call('stats.get',['group_id'=>2]),'VK_USER_TOKEN');
-check(count($communityReads)===1);
+check($communityRead->call('partnerStats.getGeneralStatsTotal',['owner_id'=>-2,'timestamp_from'=>1,'timestamp_to'=>2])===['groups'=>[['id'=>2]]]);
+check($communityReads[1]['access_token']==='fake-community' && count($communityReads)===2);
 $preferred=[];
 $preferredFetch=function($url,$body) use (&$preferred) {parse_str($body,$params); $preferred[]=$params['access_token']; return [200,'{"response":[]}'];};
 (new VkClient('fake-service','fake-user',$preferredFetch,communityToken:'fake-community'))->call('groups.getById');
@@ -266,4 +301,65 @@ try {
     @unlink($file);
     @rmdir($dir);
 }
+// Photo publishing uses mocked VK and upload transport only.
+$png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2kAAAAASUVORK5CYII=';
+$photoCalls = [];
+$photoClient = new VkClient('service', 'user', function($url, $body) use (&$photoCalls) {
+    parse_str($body, $params);
+    $method = basename($url);
+    $photoCalls[] = [$method, $params];
+    return [200, json_encode(['response' => match ($method) {
+        'photos.getWallUploadServer' => ['upload_url' => 'https://pu.vk.com/upload.php'],
+        'photos.saveWallPhoto' => [['owner_id' => -2, 'id' => 42]],
+        'wall.post' => ['post_id' => 7],
+        default => throw new RuntimeException('Unexpected method'),
+    }], JSON_THROW_ON_ERROR)];
+}, communityToken: 'group');
+[$method, $params, $target] = WriteTools::resolve('vk_wall_post_photo',
+    ['target'=>'community','message'=>'Text','photo_base64'=>$png], '1', '2');
+check($method === 'wall.post');
+$result = VkToGpt\PhotoPublisher::publish($photoClient, $params, $target, $png,
+    function($url, $bytes, $mime) use ($png) {
+        check($url === 'https://pu.vk.com/upload.php' && $bytes === base64_decode($png) && $mime === 'image/png');
+        return ['server'=>1,'photo'=>'receipt','hash'=>'hash'];
+    });
+check($result === ['post_id'=>7]);
+check(array_column($photoCalls, 0) === ['photos.getWallUploadServer','photos.saveWallPhoto','wall.post']);
+check($photoCalls[0][1]['group_id'] === '2' && $photoCalls[0][1]['access_token'] === 'user');
+check($photoCalls[1][1]['group_id'] === '2' && $photoCalls[2][1]['attachments'] === 'photo-2_42');
+rejects(fn()=>VkToGpt\PhotoPublisher::publish($photoClient, $params, $target, 'invalid!'), 'photo');
+check(count($photoCalls) === 3);
+$badUrlCalls = 0;
+$badUrlClient = new VkClient('service', 'user', function() {
+    return [200, '{"response":{"upload_url":"https://vk.com.evil.example/upload"}}'];
+});
+try {
+    VkToGpt\PhotoPublisher::publish($badUrlClient, $params, $target, $png,
+        function() use (&$badUrlCalls) { ++$badUrlCalls; return []; });
+    throw new RuntimeException('Expected invalid upload address');
+} catch (RuntimeException $error) {
+    check($error->getMessage() === 'Invalid VK upload address');
+}
+check($badUrlCalls === 0);
+// Resolve the user credential lazily, without changing actors after a refusal.
+$providerCalls = 0;
+$providerFetch = function($url, $body) use (&$providerRequests) {
+    parse_str($body, $params);
+    $providerRequests[] = $params['access_token'];
+    return [200, '{"response":[]}'];
+};
+$providerRequests = [];
+$providerClient = new VkClient('service', null, $providerFetch, communityToken: 'group',
+    userTokenProvider: function() use (&$providerCalls) { ++$providerCalls; return 'fresh-user'; });
+$providerClient->call('wall.get', ['owner_id'=>-2]);
+check($providerCalls === 0 && $providerRequests === ['service']);
+$providerClient->call('photos.getWallUploadServer', ['group_id'=>2], 'community');
+check($providerCalls === 1 && $providerRequests === ['service','fresh-user']);
+$staticClient = new VkClient(null, 'static-user', $providerFetch,
+    userTokenProvider: function() { throw new RuntimeException('Unexpected provider call'); });
+$staticClient->call('stats.get', ['group_id'=>2]);
+check(end($providerRequests) === 'static-user');
+$failedProvider = new VkClient('service', null, $providerFetch,
+    userTokenProvider: function() { throw new RuntimeException('secret'); });
+rejects(fn()=>$failedProvider->call('stats.get', ['group_id'=>2]), 'credential unavailable');
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";

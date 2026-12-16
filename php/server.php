@@ -13,6 +13,7 @@ use Mcp\Server\Session\FileSessionStore;
 
 require_once __DIR__.'/ReadOnly.php';
 require_once __DIR__.'/WriteTools.php';
+require_once __DIR__.'/PhotoPublisher.php';
 require_once __DIR__.'/VkClient.php';
 require_once __DIR__.'/WallCollector.php';
 require_once __DIR__.'/SapiEventReader.php';
@@ -45,7 +46,9 @@ function buildServer(VkClient $client, string $sessionDirectory): Server
                             getenv('VK_PERSONAL_OWNER_ID') ?: null,
                             getenv('VK_COMMUNITY_ID') ?: null,
                         );
-                        $result = $this->client->call($method, $params, $target);
+                        $result = $this->name === 'vk_wall_post_photo'
+                            ? PhotoPublisher::publish($this->client, $params, $target, $arguments['photo_base64'] ?? null)
+                            : $this->client->call($method, $params, $target);
                     } else {
                         [$method, $params] = ReadOnlyTools::resolve(
                             $this->name,
@@ -82,8 +85,8 @@ function buildServer(VkClient $client, string $sessionDirectory): Server
                 } catch (\Throwable $error) {
                     $missingToken = !$isWrite && in_array($error->getMessage(), [
                         'VK_USER_TOKEN is not configured',
-                        'VK_SERVICE_KEY or VK_USER_TOKEN is not configured',
-                        'VK_SERVICE_KEY, VK_USER_TOKEN, or VK_COMMUNITY_TOKEN is not configured',
+                        'VK_ID_SERVICE_TOKEN or VK_USER_TOKEN is not configured',
+                        'VK_ID_SERVICE_TOKEN, VK_USER_TOKEN, or VK_COMMUNITY_TOKEN is not configured',
                     ], true);
                     return CallToolResult::error([new TextContent($isWrite
                         ? 'VK write failed (unconfigured, unavailable, denied, or failed; check the wall before retrying)'

@@ -83,15 +83,20 @@ try {
         }
         $stage = 'mcp_body';
         $input = fopen('php://input', 'rb');
-        $body = is_resource($input) ? stream_get_contents($input, 65537) : false;
-        if (!is_string($body) || strlen($body) > 65536) {
+        $body = is_resource($input) ? stream_get_contents($input, 6291457) : false;
+        if (!is_string($body) || strlen($body) > 6291456) {
             http_response_code(413);
             exit;
         }
         $rpc = json_decode($body, true);
-        if (is_array($rpc) && ($rpc['method'] ?? null) === 'tools/call') {
+        // Reject batch requests so every tool call is checked against its scope.
+        if (!is_array($rpc) || array_is_list($rpc) || !is_string($rpc['method'] ?? null)) {
+            http_response_code(400);
+            exit;
+        }
+        if (($rpc['method'] ?? null) === 'tools/call') {
             $tool = $rpc['params']['name'] ?? null;
-            if (in_array($tool, ['vk_wall_post', 'vk_wall_edit', 'vk_wall_create_comment'], true) && !in_array('vk.write', $scopes, true)) {
+            if (in_array($tool, ['vk_wall_post', 'vk_wall_edit', 'vk_wall_create_comment', 'vk_wall_post_photo'], true) && !in_array('vk.write', $scopes, true)) {
                 http_response_code(403);
                 exit;
             }
@@ -126,8 +131,26 @@ try {
     $transport = new StreamableHttpTransport($request, $factory, $factory, middleware: [
         new CorsMiddleware(),
         new DnsRebindingProtectionMiddleware(allowedHosts: [$host]),
-    ], maxBodyBytes: 65536);
-    $client = new VkToGpt\VkClient(getenv('VK_SERVICE_KEY') ?: null, getenv('VK_USER_TOKEN') ?: null, communityToken: getenv('VK_COMMUNITY_TOKEN') ?: null);
+    ], maxBodyBytes: 6291456);
+    // Resolve or refresh VK ID credentials only after MCP authorization and only
+    // when the selected VK method requires a user credential.
+    require_once dirname(__DIR__).'/php/VkIdTokenStore.php';
+    $userTokenProvider = static function (): ?string {
+        $db = getenv('MCP_OAUTH_DB');
+        $clientId = getenv('VK_ID_CLIENT_ID');
+        if (!is_string($db) || !is_file($db) || !is_string($clientId) || $clientId === '') {
+            return null;
+        }
+        return (new VkToGpt\VkIdTokenStore(
+            $db, $clientId, getenv('VK_ID_SERVICE_TOKEN') ?: null,
+        ))->freshAccessToken();
+    };
+    $client = new VkToGpt\VkClient(
+        getenv('VK_SERVICE_KEY') ?: null,
+        getenv('VK_USER_TOKEN') ?: null,
+        communityToken: getenv('VK_COMMUNITY_TOKEN') ?: null,
+        userTokenProvider: $userTokenProvider,
+    );
     $response = VkToGpt\buildServer($client, $sessions)->run($transport);
     http_response_code($response->getStatusCode());
     foreach ($response->getHeaders() as $name => $values) {

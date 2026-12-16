@@ -12,23 +12,6 @@ try {
         if (!is_string($config[$name]) || str_contains($config[$name], "\0")) throw new RuntimeException('Invalid configuration');
         putenv($name.'='.$config[$name]);
     }
-    // A VK ID user token stored in the OAuth database stands in for an empty VK_USER_TOKEN.
-    if (getenv('VK_USER_TOKEN') === false || getenv('VK_USER_TOKEN') === '') {
-        try {
-            require_once $base.'/app/php/VkIdTokenStore.php';
-            $db = getenv('MCP_OAUTH_DB');
-            if (is_string($db) && $db !== '') {
-                $token = (new \VkToGpt\VkIdTokenStore(
-                    $db,
-                    getenv('VK_ID_CLIENT_ID') ?: null,
-                    getenv('VK_ID_SERVICE_TOKEN') ?: null,
-                ))->freshAccessToken();
-                if (is_string($token) && $token !== '') putenv('VK_USER_TOKEN='.$token);
-            }
-        } catch (Throwable) {
-            // Token fallback is best-effort; tools report the missing credential themselves.
-        }
-    }
     $_SERVER['HTTP_AUTHORIZATION'] ??= $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     require $base.'/app/public/mcp.php';
 } catch (Throwable) {

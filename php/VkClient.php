@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace VkToGpt;
 
+use RuntimeException;
+
 final class VkApiException extends \RuntimeException
 {
     public function __construct(
@@ -20,8 +22,10 @@ final class VkClient
     private const METHODS = [
         'users.get', 'groups.getById', 'wall.get', 'wall.getById',
         'wall.getComments', 'stats.get', 'stats.getPostReach',
+        'partnerStats.getGeneralStatsTotal', 'partnerStats.getGeneralStatsByPeriod',
+        'partnerStats.getContentStatsAllTime', 'partnerStats.getContentStatsByPeriod',
     ];
-    private const WRITES = ['wall.post', 'wall.edit', 'wall.createComment'];
+    private const WRITES = ['wall.post', 'wall.edit', 'wall.createComment', 'photos.getWallUploadServer', 'photos.saveWallPhoto'];
 
     /**
      * VKCOM vk-api-schema 5.199 access_token_type, represented as credential
@@ -37,6 +41,12 @@ final class VkClient
         'wall.getComments' => ['user', 'service'],
         'stats.get' => ['user'],
         'stats.getPostReach' => ['user'],
+        'partnerStats.getGeneralStatsTotal' => ['group', 'user'],
+        'partnerStats.getGeneralStatsByPeriod' => ['group', 'user'],
+        'partnerStats.getContentStatsAllTime' => ['group', 'user'],
+        'partnerStats.getContentStatsByPeriod' => ['group', 'user'],
+        'photos.getWallUploadServer' => ['user'],
+        'photos.saveWallPhoto' => ['user'],
         'wall.post' => ['user'],
         'wall.edit' => ['user'],
         'wall.createComment' => ['user', 'group'],
@@ -45,7 +55,7 @@ final class VkClient
     private const ENV_BY_TYPE = [
         'user' => 'VK_USER_TOKEN',
         'group' => 'VK_COMMUNITY_TOKEN',
-        'service' => 'VK_SERVICE_KEY',
+        'service' => 'VK_ID_SERVICE_TOKEN',
     ];
 
     public function __construct(
@@ -54,16 +64,17 @@ final class VkClient
         private readonly ?\Closure $fetch = null,
         private readonly ?\Closure $sleep = null,
         private readonly ?string $communityToken = null,
+        private readonly ?\Closure $userTokenProvider = null,
     ) {}
 
     public function call(string $method, array $params = [], ?string $writeTarget = null): mixed
     {
         $isWrite = in_array($method, self::WRITES, true);
         if (!in_array($method, self::METHODS, true) && !$isWrite) {
-            throw new \RuntimeException('VK method blocked');
+            throw new RuntimeException('VK method blocked');
         }
         if ($isWrite && !in_array($writeTarget, ['personal', 'community'], true)) {
-            throw new \RuntimeException('Write target is required');
+            throw new RuntimeException('Write target is required');
         }
 
         [$credentialType, $token] = $this->selectCredential($method, $params, $writeTarget, $isWrite);
@@ -79,7 +90,8 @@ final class VkClient
         $allowedTypes = self::METHOD_TOKEN_TYPES[$method] ?? [];
         if ($isWrite) {
             $preferredTypes = match ($method) {
-                'wall.post' => $writeTarget === 'community' ? ['group', 'user'] : ['user'],
+                'wall.post' => isset($params['attachments']) ? ['user'] : ($writeTarget === 'community' ? ['group', 'user'] : ['user']),
+                'photos.getWallUploadServer', 'photos.saveWallPhoto' => ['user'],
                 'wall.edit' => ['user'],
                 'wall.createComment' => $writeTarget === 'community' ? ['group', 'user'] : ['user'],
                 default => [],
@@ -89,9 +101,12 @@ final class VkClient
             // with one protected group key on API 5.199. Keep that narrow,
             // target-bound exception separate from the schema's user-only type.
             // It does not prove the PHP runtime has the same credential or grant a new write.
-            if ($method === 'wall.post' && $writeTarget === 'community') {
+            if ($method === 'wall.post' && $writeTarget === 'community' && !isset($params['attachments'])) {
                 $allowedTypes[] = 'group';
             }
+        } elseif (str_starts_with($method, 'partnerStats.')) {
+            $ownerId = $params['owner_id'] ?? null;
+            $preferredTypes = is_int($ownerId) && $ownerId > 0 ? ['user'] : ['group', 'user'];
         } elseif (in_array($method, ['stats.get', 'stats.getPostReach'], true)) {
             $preferredTypes = ['user'];
         } elseif (in_array($method, ['wall.get', 'wall.getById', 'wall.getComments'], true)) {
@@ -114,6 +129,13 @@ final class VkClient
                 'group' => $this->communityToken,
                 default => null,
             };
+            if ($type === 'user' && ($token === null || $token === '') && $this->userTokenProvider !== null) {
+                try {
+                    $token = ($this->userTokenProvider)();
+                } catch (\Throwable) {
+                    throw new MissingVkCredentialException('VK ID user credential unavailable');
+                }
+            }
             if (is_string($token) && $token !== '') {
                 return [$type, $token];
             }

@@ -154,7 +154,7 @@ jobs:
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
 
   deploy-app:
-    if: inputs.deploy_app && github.actor == 'alena-lenom'
+    if: inputs.deploy_app && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/vk-id-user-token'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
