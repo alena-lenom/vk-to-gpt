@@ -64,6 +64,14 @@ function buildServer(VkClient $client, string $sessionDirectory): Server
                             default => $this->client->call($method, $params),
                         };
                     }
+                    if ($this->name === 'vk_video_save_link') {
+                        if (!is_array($result) || !is_int($result['owner_id'] ?? null)
+                            || !is_int($result['video_id'] ?? null) || $result['video_id'] < 1
+                            || (isset($params['group_id']) ? $result['owner_id'] !== -(int)$params['group_id'] : $result['owner_id'] !== (int)getenv('VK_PERSONAL_OWNER_ID'))) {
+                            throw new \RuntimeException('Invalid VK video response');
+                        }
+                        $result = ['owner_id' => $result['owner_id'], 'video_id' => $result['video_id']];
+                    }
                     return new CallToolResult([new TextContent(json_encode($result, JSON_THROW_ON_ERROR))]);
                 } catch (\InvalidArgumentException $error) {
                     return CallToolResult::error([new TextContent($error->getMessage())]);
