@@ -19,6 +19,15 @@ on:
         description: Invoke read-only MCP wall collector from server without disclosing credentials
         type: boolean
         default: false
+      expected_baseline:
+        description: Exact installed production revision required for deployment
+        type: string
+        required: false
+        default: ''
+      read_media_probe:
+        description: Run fixed-target read-only story and video diagnostics
+        type: boolean
+        default: false
       deploy_app:
         description: Deploy application code (php/, public/) from this exact revision to production
         type: boolean
@@ -26,6 +35,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: vk-to-gpt-production
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -80,10 +93,6 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    concurrency:
-      group: vk-to-gpt-production
-      cancel-in-progress: false
-      queue: max
     environment: production
     env:
       PROD_HOST: ${{ secrets.PROD_HOST }}
@@ -154,27 +163,32 @@ jobs:
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
 
   deploy-app:
-    if: inputs.deploy_app && github.actor == 'alena-lenom'
+    if: inputs.deploy_app && !inputs.read_media_probe && !inputs.read_probe && !inputs.publish && !inputs.inspect_runtime && github.actor == 'alena-lenom' && (github.ref == 'refs/heads/feat/php-wall-photo-vkid' || github.ref == 'refs/heads/feat/php-media-read')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    concurrency:
-      group: vk-to-gpt-production
-      cancel-in-progress: false
-      queue: max
     environment: production
     env:
       PROD_HOST: ${{ secrets.PROD_HOST }}
       PROD_USER: ${{ secrets.PROD_USER }}
+      EXPECTED_BASELINE: ${{ inputs.expected_baseline }}
     steps:
       - uses: actions/checkout@v4
-      - name: Package application code
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          tools: composer:v2
+          extensions: curl, fileinfo, json, openssl, mbstring, pdo_sqlite, sqlite3
+      - name: Package application and managed entrypoints
         run: |
           set -eu
+          composer install --no-dev --no-interaction --prefer-dist --no-scripts --optimize-autoloader
+          composer audit --locked --no-interaction
           mkdir -p stage artifact
-          cp -r php public stage/
+          cp -r php public vendor stage/
+          cp deploy/mcp.php deploy/vkid.php stage/
           printf '%s\n' "$GITHUB_SHA" > stage/REVISION
-          tar -C stage -czf artifact/app.tgz php public REVISION
+          tar -C stage -czf artifact/app.tgz php public vendor REVISION mcp.php vkid.php
           (cd artifact && sha256sum app.tgz > SHA256SUMS)
       - name: Configure trusted SSH
         env:
@@ -188,26 +202,34 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           printf '%s\n' 'Host *' '  BatchMode yes' '  IdentitiesOnly yes' '  StrictHostKeyChecking yes' '  ConnectTimeout 15' > "$HOME/.ssh/config"
           ssh-keygen -F "$PROD_HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
-      - name: Deploy application revision with backup and rollback
+      - name: Deploy app and enable the VK ID route with rollback
         run: |
           set -euo pipefail
           target="$PROD_USER@$PROD_HOST"
           app=/var/www/u3641285/data/vk-to-gpt/app
+          webroot=/var/www/u3641285/data/www/vk.tattoomystery.ru
           (cd artifact && sha256sum -c SHA256SUMS)
           stage=$(ssh "$target" 'umask 077; mktemp -d /tmp/vk-to-gpt-app.XXXXXXXX')
           [[ $stage =~ ^/tmp/vk-to-gpt-app.[a-zA-Z0-9]{8}$ ]]
           cleanup() {
             status=$?
             if (( status )); then
-              if ssh "$target" test -f "$stage/backup.tgz"; then
-                if ! ssh "$target" bash -s -- "$app" "$stage" <<'EOS'
+              if ssh "$target" test -f "$stage/backup.complete"; then
+                if ! ssh "$target" bash -s -- "$app" "$webroot" "$stage" <<'EOS'
           set -euo pipefail
-          app="$1"; stage="$2"
-          rm -rf "$app/php" "$app/public" "$app/REVISION"
-          tar -xzf "$stage/backup.tgz" -C "$app"
+          app="$1"; webroot="$2"; stage="$3"
+          rm -rf "$app/php" "$app/public" "$app/vendor" "$app/REVISION"
+          tar -xzf "$stage/backup-app.tgz" -C "$app"
+          cp -p "$stage/backup.mcp.php" "$webroot/mcp.php"
+          cp -p "$stage/backup.htaccess" "$webroot/.htaccess"
+          if [[ -f "$stage/backup.vkid.php" ]]; then
+            cp -p "$stage/backup.vkid.php" "$webroot/vkid.php"
+          else
+            rm -f "$webroot/vkid.php"
+          fi
           EOS
                 then
-                  echo "Rollback failed. Retained backup at $stage/backup.tgz" >&2
+                  echo "Rollback failed. Retained backup at $stage" >&2
                   return "$status"
                 fi
               else
@@ -220,11 +242,15 @@ jobs:
             return "$status"
           }
           trap cleanup EXIT
+          python3 -B deploy/verify.py --baseline "$RUNNER_TEMP/home.sha256"
           scp -q artifact/app.tgz "$target:$stage/"
           scp -q artifact/SHA256SUMS "$target:$stage/"
-          ssh "$target" bash -s -- "$app" "$stage" "$GITHUB_SHA" <<'EOS'
+          ssh "$target" bash -s -- "$app" "$webroot" "$stage" "$GITHUB_SHA" "$EXPECTED_BASELINE" <<'EOS'
           set -euo pipefail
-          app="$1"; stage="$2"; expected="$3"
+          app="$1"; webroot="$2"; stage="$3"; expected="$4"; baseline="$5"
+          [[ "$baseline" =~ ^[0-9a-f]{40}$ && -f "$app/REVISION" && $(cat "$app/REVISION") == "$baseline" ]] || { echo "Production baseline mismatch" >&2; exit 1; }
+          [[ -d "$app/php" && -d "$app/public" ]]
+          [[ -d "$webroot" && -f "$webroot/.htaccess" && -f "$webroot/mcp.php" ]]
           cd "$stage"
           sha256sum -c SHA256SUMS
           mkdir -p unpack
@@ -233,27 +259,66 @@ jobs:
           find unpack/php unpack/public -type f -name '*.php' -print0 | while IFS= read -r -d '' file; do
             /opt/php/8.4/bin/php -l "$file" >/dev/null
           done
-          [[ -d "$app/php" && -d "$app/public" ]]
-          backup_paths=(php public)
+          /opt/php/8.4/bin/php -l unpack/mcp.php >/dev/null
+          /opt/php/8.4/bin/php -l unpack/vkid.php >/dev/null
+          [[ -d "$app/vendor" && -f unpack/vendor/autoload.php ]]
+          backup_paths=(php public vendor)
           [[ ! -f "$app/REVISION" ]] || backup_paths+=(REVISION)
-          tar -C "$app" -czf "$stage/backup.tmp.tgz" "${backup_paths[@]}"
-          mv "$stage/backup.tmp.tgz" "$stage/backup.tgz"
+          tar -C "$app" -czf "$stage/backup-app.tmp.tgz" "${backup_paths[@]}"
+          mv "$stage/backup-app.tmp.tgz" "$stage/backup-app.tgz"
+          cp -p "$webroot/.htaccess" "$stage/backup.htaccess"
+          cp -p "$webroot/mcp.php" "$stage/backup.mcp.php"
+          if [[ -f "$webroot/vkid.php" ]]; then
+            cp -p "$webroot/vkid.php" "$stage/backup.vkid.php"
+          fi
+          touch "$stage/backup.complete"
           rollback_on_error() {
             status=$?
             if (( status )); then
-              rm -rf "$app/php" "$app/public" "$app/REVISION"
-              tar -xzf "$stage/backup.tgz" -C "$app"
+              rm -rf "$app/php" "$app/public" "$app/vendor" "$app/REVISION"
+              tar -xzf "$stage/backup-app.tgz" -C "$app"
+              cp -p "$stage/backup.mcp.php" "$webroot/mcp.php"
+              cp -p "$stage/backup.htaccess" "$webroot/.htaccess"
+              if [[ -f "$stage/backup.vkid.php" ]]; then
+                cp -p "$stage/backup.vkid.php" "$webroot/vkid.php"
+              else
+                rm -f "$webroot/vkid.php"
+              fi
             fi
             exit "$status"
           }
           trap rollback_on_error EXIT
-          rm -rf "$app/php" "$app/public"
-          cp -r unpack/php unpack/public "$app/"
+          rm -rf "$app/php" "$app/public" "$app/vendor"
+          cp -r unpack/php unpack/public unpack/vendor "$app/"
           cp unpack/REVISION "$app/REVISION"
+          cp -p unpack/mcp.php "$webroot/mcp.php"
+          cp -p unpack/vkid.php "$webroot/vkid.php"
+          if ! grep -Fq 'RewriteRule ^vkid/?$ vkid.php [L]' "$webroot/.htaccess"; then
+            awk '
+              /^# END VK TO GPT MCP$/ && !inserted {
+                print "RewriteRule ^vkid/?$ vkid.php [L]"
+                inserted=1
+              }
+              { print }
+              END {
+                if (!inserted) print "RewriteRule ^vkid/?$ vkid.php [L]"
+              }
+            ' "$webroot/.htaccess" > "$stage/htaccess.new"
+            chmod --reference="$webroot/.htaccess" "$stage/htaccess.new"
+            mv "$stage/htaccess.new" "$webroot/.htaccess"
+          fi
           [[ $(cat "$app/REVISION") == "$expected" ]]
+          grep -Fq 'RewriteRule ^vkid/?$ vkid.php [L]' "$webroot/.htaccess"
           trap - EXIT
           EOS
           [[ $(ssh "$target" cat "$app/REVISION") == "$GITHUB_SHA" ]]
+          ssh "$target" /opt/php/8.4/bin/php <<'PHP' | python3 -B deploy/verify.py --verify "$RUNNER_TEMP/home.sha256"
+          <?php
+          $config = require '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
+          $token = $config['MCP_BEARER_TOKEN'] ?? null;
+          if (!is_string($token) || $token === '') exit(1);
+          echo $token;
+          PHP
           curl -fsS -o /dev/null https://vk.tattoomystery.ru/
           code=$(curl -s -o /dev/null -w '%{http_code}' 'https://vk.tattoomystery.ru/vkid?action=start' || true)
           if [[ "$code" != "302" && "$code" != "200" && "$code" != "503" ]]; then
@@ -265,8 +330,39 @@ jobs:
         if: always()
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
 
+  inspect-revision:
+    if: inputs.inspect_runtime && !inputs.deploy_app && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-media-read'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: production
+    env:
+      PROD_HOST: ${{ secrets.PROD_HOST }}
+      PROD_USER: ${{ secrets.PROD_USER }}
+    steps:
+      - name: Configure trusted SSH
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          ssh-keygen -F "$PROD_HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+      - name: Read installed revision
+        run: |
+          set -eu
+          revision=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$PROD_USER@$PROD_HOST" cat /var/www/u3641285/data/vk-to-gpt/app/REVISION)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "PRODUCTION_REVISION=$revision"
+      - name: Remove temporary SSH files
+        if: always()
+        run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+
   inspect-runtime:
-    if: (inputs.inspect_runtime || inputs.read_probe) && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-mcp-http'
+    if: inputs.read_media_probe && !inputs.inspect_runtime && !inputs.read_probe && !inputs.deploy_app && !inputs.publish && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-media-read'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -288,15 +384,84 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           printf '%s\n' 'Host *' '  BatchMode yes' '  IdentitiesOnly yes' '  StrictHostKeyChecking yes' '  ConnectTimeout 15' > "$HOME/.ssh/config"
           ssh-keygen -F "$PROD_HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+      - name: Probe fixed-target media without writing
+        run: |
+          set -euo pipefail
+          ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php < deploy/probe-media.php
       - name: Report configured credential names only
         if: inputs.inspect_runtime
         run: |
           ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
           <?php
           $config = require '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
-          foreach (['VK_USER_TOKEN', 'VK_SERVICE_KEY', 'VK_COMMUNITY_TOKEN'] as $name) {
+          foreach (['VK_USER_TOKEN', 'VK_SERVICE_KEY', 'VK_COMMUNITY_TOKEN', 'VK_ID_CLIENT_ID', 'VK_ID_SERVICE_TOKEN'] as $name) {
               $configured = is_array($config) && isset($config[$name]) && is_string($config[$name]) && $config[$name] !== '';
               echo $name.'='.($configured ? 'present' : 'missing')."\n";
+          }
+          PHP
+      - name: Check shared config for duplicate key names
+        if: inputs.inspect_runtime && github.ref == 'refs/heads/feat/vk-id-user-token'
+        run: |
+          ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
+          <?php
+          $path = '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
+          $source = file_get_contents($path);
+          if (!is_string($source)) { echo "CONFIG_KEY_SCAN=unavailable\n"; exit; }
+          $tokens = token_get_all($source);
+          $counts = [];
+          $count = count($tokens);
+          for ($i = 0; $i < $count; $i++) {
+              if (!is_array($tokens[$i]) || $tokens[$i][0] !== T_CONSTANT_ENCAPSED_STRING) continue;
+              $j = $i + 1;
+              while ($j < $count && is_array($tokens[$j]) && in_array($tokens[$j][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) $j++;
+              if ($j >= $count || !is_array($tokens[$j]) || $tokens[$j][0] !== T_DOUBLE_ARROW) continue;
+              $key = stripslashes(substr($tokens[$i][1], 1, -1));
+              if (preg_match('/^(?:VK|MCP)_[A-Z0-9_]+$/D', $key)) $counts[$key] = ($counts[$key] ?? 0) + 1;
+          }
+          $duplicates = array_keys(array_filter($counts, static fn($n) => $n > 1));
+          echo 'CONFIG_DUPLICATE_KEY_NAMES='.($duplicates ? implode(',', $duplicates) : 'none')."\n";
+          PHP
+      - name: Read VK ID error fields without credentials
+        if: inputs.inspect_runtime && github.ref == 'refs/heads/feat/vk-id-user-token'
+        run: |
+          ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
+          <?php
+          $config = require '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
+          $dir = is_array($config) ? ($config['MCP_OAUTH_SESSION_DIR'] ?? '') : '';
+          $path = is_string($dir) && $dir !== '' ? rtrim($dir, '/').'/vkid_last_error.log' : '';
+          if ($path === '' || !is_file($path) || !is_readable($path)) {
+              echo "VK_ID_LOG=missing\n";
+              exit;
+          }
+          $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+          $line = is_array($lines) ? end($lines) : false;
+          $jsonAt = is_string($line) ? strpos($line, '{') : false;
+          $entry = $jsonAt === false ? null : json_decode(substr($line, $jsonAt), true);
+          if (!is_array($entry)) {
+              echo "VK_ID_LOG=unreadable_entry\n";
+              exit;
+          }
+          foreach (['error', 'error_description', 'error_hint', 'transport', 'http_code'] as $key) {
+              if (!isset($entry[$key]) || !is_scalar($entry[$key])) continue;
+              $value = substr((string)$entry[$key], 0, 400);
+              $value = preg_replace('/\\b(service_token|access_token|refresh_token|client_secret|code_verifier|code)\\b\\s*[:=]\\s*\\S+/i', '$1=[redacted]', $value);
+              $value = preg_replace('/vk2\\.[A-Za-z0-9._-]+/', '[redacted-token]', $value);
+              echo $key.'='.$value."\n";
+          }
+          PHP
+      - name: Report hosting egress addresses for VK ID allowlist
+        if: inputs.inspect_runtime && github.ref == 'refs/heads/feat/vk-id-user-token'
+        run: |
+          ssh "$PROD_USER@$PROD_HOST" /opt/php/8.4/bin/php <<'PHP'
+          <?php
+          foreach ([CURL_IPRESOLVE_V4 => 'HOST_EGRESS_IPV4', CURL_IPRESOLVE_V6 => 'HOST_EGRESS_IPV6'] as $family => $name) {
+              $ch = curl_init('https://api64.ipify.org');
+              if ($ch === false) { echo $name."=unavailable\n"; continue; }
+              curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_IPRESOLVE => $family]);
+              $ip = curl_exec($ch);
+              curl_close($ch);
+              $valid = is_string($ip) && filter_var(trim($ip), FILTER_VALIDATE_IP);
+              echo $name.'='.($valid ? trim($ip) : 'unavailable')."\n";
           }
           PHP
       - name: Probe deployed MCP read-only wall collection
