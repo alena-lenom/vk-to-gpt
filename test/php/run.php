@@ -71,7 +71,7 @@ rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'1_2;wall.post']),'po
 rejects(fn()=>Tools::resolve('vk_wall_get',['owner_id'=>-999]),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_users_get',['user_ids'=>'2']),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'-2_3,1_4']),'one configured wall');
-check(count(WriteTools::definitions()) === 5);
+check(count(WriteTools::definitions()) === 6);
 check(WriteTools::resolve('vk_wall_post',['target'=>'personal','message'=>' Hello '],'123','456')[0] === 'wall.post');
 [$method,$params,$target] = WriteTools::resolve('vk_wall_post',['target'=>'community','message'=>'Text'],'123','456');
 check($method==='wall.post' && $target==='community' && $params['owner_id']===-456 && $params['from_group']===1);
@@ -402,4 +402,28 @@ $videoClient = new VkClient('service', 'user', function($url,$body) use (&$video
 $videoClient->call($videoMethod,$videoParams,$videoTarget);
 check($videoCalls[0][0] === 'video.save' && $videoCalls[0][1]['access_token'] === 'user'
     && $videoCalls[0][1]['group_id'] === '2');
+require_once __DIR__.'/../../php/StoryPublisher.php';
+[$sm,$sp,$st] = WriteTools::resolve('vk_story_publish_photo',['target'=>'community','photo_base64'=>$png],'1','2');
+check($sm === 'stories.getPhotoUploadServer' && $sp === ['group_id'=>2] && $st === 'community');
+$storyCalls = [];
+$storyClient = new VkClient('service','user',function($url,$body) use (&$storyCalls) {
+    parse_str($body,$p);
+    $method = basename($url);
+    $storyCalls[] = [$method,$p];
+    return [200,json_encode(['response'=>match($method) {
+        'stories.getPhotoUploadServer' => ['upload_url'=>'https://pu.vk.com/upload.php'],
+        'stories.save' => ['items'=>[['owner_id'=>-2,'id'=>8]]],
+        default => throw new RuntimeException('Unexpected method'),
+    }],JSON_THROW_ON_ERROR)];
+},communityToken:'group');
+$storyResult = VkToGpt\StoryPublisher::publish($storyClient,$sp,$st,$png,-2,
+    function($url,$bytes,$mime,$field) use ($png) {
+        check($field === 'file' && $bytes === base64_decode($png));
+        return ['upload_result'=>'receipt'];
+    });
+check($storyResult === ['owner_id'=>-2,'id'=>8]);
+check($storyCalls[0][1]['access_token'] === 'group' && $storyCalls[1][1]['access_token'] === 'group');
+check(json_decode($storyCalls[1][1]['upload_results_json'],true) === [['upload_result'=>'receipt']]);
+rejects(fn()=>VkToGpt\StoryPublisher::publish($storyClient,$sp,$st,'invalid!',-2),'photo');
+check(count($storyCalls) === 2);
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";
