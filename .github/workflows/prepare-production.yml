@@ -19,6 +19,11 @@ on:
         description: Invoke read-only MCP wall collector from server without disclosing credentials
         type: boolean
         default: false
+      expected_baseline:
+        description: Exact installed production revision required for deployment
+        type: string
+        required: false
+        default: ''
       deploy_app:
         description: Deploy application code (php/, public/) from this exact revision to production
         type: boolean
@@ -154,7 +159,7 @@ jobs:
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
 
   deploy-app:
-    if: inputs.deploy_app && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/vk-id-user-token'
+    if: inputs.deploy_app && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-wall-photo-vkid'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -162,6 +167,7 @@ jobs:
     env:
       PROD_HOST: ${{ secrets.PROD_HOST }}
       PROD_USER: ${{ secrets.PROD_USER }}
+      EXPECTED_BASELINE: ${{ inputs.expected_baseline }}
     steps:
       - uses: actions/checkout@v4
       - name: Package application and managed entrypoints
@@ -227,9 +233,10 @@ jobs:
           trap cleanup EXIT
           scp -q artifact/app.tgz "$target:$stage/"
           scp -q artifact/SHA256SUMS "$target:$stage/"
-          ssh "$target" bash -s -- "$app" "$webroot" "$stage" "$GITHUB_SHA" <<'EOS'
+          ssh "$target" bash -s -- "$app" "$webroot" "$stage" "$GITHUB_SHA" "$EXPECTED_BASELINE" <<'EOS'
           set -euo pipefail
-          app="$1"; webroot="$2"; stage="$3"; expected="$4"
+          app="$1"; webroot="$2"; stage="$3"; expected="$4"; baseline="$5"
+          [[ "$baseline" =~ ^[0-9a-f]{40}$ && -f "$app/REVISION" && $(cat "$app/REVISION") == "$baseline" ]] || { echo "Production baseline mismatch" >&2; exit 1; }
           [[ -d "$app/php" && -d "$app/public" ]]
           [[ -d "$webroot" && -f "$webroot/.htaccess" && -f "$webroot/mcp.php" ]]
           cd "$stage"
@@ -302,6 +309,37 @@ jobs:
       - name: Remove temporary SSH files
         if: always()
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
+
+  inspect-revision:
+    if: inputs.inspect_runtime && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-wall-photo-vkid'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: production
+    env:
+      PROD_HOST: ${{ secrets.PROD_HOST }}
+      PROD_USER: ${{ secrets.PROD_USER }}
+    steps:
+      - name: Configure trusted SSH
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          ssh-keygen -F "$PROD_HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+      - name: Read installed revision
+        run: |
+          set -eu
+          revision=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$PROD_USER@$PROD_HOST" cat /var/www/u3641285/data/vk-to-gpt/app/REVISION)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "PRODUCTION_REVISION=$revision"
+      - name: Remove temporary SSH files
+        if: always()
+        run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
 
   inspect-runtime:
     if: (inputs.inspect_runtime || inputs.read_probe) && github.actor == 'alena-lenom' && (github.ref == 'refs/heads/feat/php-mcp-http' || github.ref == 'refs/heads/feat/vk-id-user-token')
