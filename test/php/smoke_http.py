@@ -67,11 +67,11 @@ with tempfile.TemporaryDirectory(prefix='vk-mcp-') as sessions:
                 body = next(line[5:].strip() for line in body.splitlines() if line.startswith('data:'))
             tools = json.loads(body)['result']['tools']
             expected = json.loads((root / 'php/tools.json').read_text())
-            expected_names = [t['name'] for t in expected] + ['vk_wall_post', 'vk_wall_post_photo', 'vk_wall_edit', 'vk_wall_create_comment']
+            expected_names = [t['name'] for t in expected] + ['vk_wall_post', 'vk_wall_post_photo', 'vk_video_save_link', 'vk_story_publish_photo', 'vk_story_publish_video', 'vk_video_upload', 'vk_wall_edit', 'vk_wall_create_comment']
             assert [t['name'] for t in tools] == expected_names
             indexed = {t['name']: t for t in tools}
             assert all(indexed[t['name']]['annotations']['readOnlyHint'] for t in expected)
-            assert all(not indexed[name]['annotations']['readOnlyHint'] and not indexed[name]['annotations']['idempotentHint'] for name in ['vk_wall_post', 'vk_wall_post_photo', 'vk_wall_edit', 'vk_wall_create_comment'])
+            assert all(not indexed[name]['annotations']['readOnlyHint'] and not indexed[name]['annotations']['idempotentHint'] for name in ['vk_wall_post', 'vk_wall_post_photo', 'vk_video_save_link', 'vk_story_publish_photo', 'vk_story_publish_video', 'vk_video_upload', 'vk_wall_edit', 'vk_wall_create_comment'])
             print(f'HTTP: initialize + tools/list returned {len(expected)} read tools and four bounded write tools')
             # No VK credentials are configured in this isolated smoke environment.
             # The read tool must report the missing token without making a VK request.

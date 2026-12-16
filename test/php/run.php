@@ -71,7 +71,7 @@ rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'1_2;wall.post']),'po
 rejects(fn()=>Tools::resolve('vk_wall_get',['owner_id'=>-999]),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_users_get',['user_ids'=>'2']),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'-2_3,1_4']),'one configured wall');
-check(count(WriteTools::definitions()) === 4);
+check(count(WriteTools::definitions()) === 8);
 check(WriteTools::resolve('vk_wall_post',['target'=>'personal','message'=>' Hello '],'123','456')[0] === 'wall.post');
 [$method,$params,$target] = WriteTools::resolve('vk_wall_post',['target'=>'community','message'=>'Text'],'123','456');
 check($method==='wall.post' && $target==='community' && $params['owner_id']===-456 && $params['from_group']===1);
@@ -384,4 +384,84 @@ check($videos['items'] === [['owner_id'=>-2,'id'=>7,'views'=>0]] && $videos['nex
 check($videos['coverage'] === 'PARTIAL' && $videos['skipped_records'] === 1);
 check($mediaActors === [['group','stories.get'],['user','video.get']]);
 rejects(fn()=>VkToGpt\MediaReader::read($mediaClient,'wall.post',['owner_id'=>1]),'Invalid media');
+// Video link saving is target-bound and never publishes to the wall.
+[$videoMethod, $videoParams, $videoTarget] = WriteTools::resolve('vk_video_save_link',
+    ['target'=>'community','link'=>'https://example.com/video','name'=>'Video'], '1', '2');
+check($videoMethod === 'video.save' && $videoTarget === 'community');
+check($videoParams === ['link'=>'https://example.com/video','name'=>'Video','wallpost'=>0,'group_id'=>2]);
+rejects(fn()=>WriteTools::resolve('vk_video_save_link',
+    ['target'=>'personal','link'=>'http://example.com/video','name'=>'Video'], '1', '2'), 'video link');
+rejects(fn()=>WriteTools::resolve('vk_video_save_link',
+    ['target'=>'personal','link'=>'https://example.com/video','name'=>'Video','group_id'=>9], '1', '2'), 'Unknown argument');
+$videoCalls = [];
+$videoClient = new VkClient('service', 'user', function($url,$body) use (&$videoCalls) {
+    parse_str($body,$params);
+    $videoCalls[] = [basename($url), $params];
+    return [200, '{"response":{"owner_id":-2,"video_id":7}}'];
+}, communityToken:'group');
+$videoClient->call($videoMethod,$videoParams,$videoTarget);
+check($videoCalls[0][0] === 'video.save' && $videoCalls[0][1]['access_token'] === 'user'
+    && $videoCalls[0][1]['group_id'] === '2');
+require_once __DIR__.'/../../php/StoryPublisher.php';
+[$sm,$sp,$st] = WriteTools::resolve('vk_story_publish_photo',['target'=>'community','photo_base64'=>$png],'1','2');
+check($sm === 'stories.getPhotoUploadServer' && $sp === ['group_id'=>2] && $st === 'community');
+$storyCalls = [];
+$storyClient = new VkClient('service','user',function($url,$body) use (&$storyCalls) {
+    parse_str($body,$p);
+    $method = basename($url);
+    $storyCalls[] = [$method,$p];
+    return [200,json_encode(['response'=>match($method) {
+        'stories.getPhotoUploadServer' => ['upload_url'=>'https://pu.vk.com/upload.php'],
+        'stories.save' => ['items'=>[['owner_id'=>-2,'id'=>8]]],
+        default => throw new RuntimeException('Unexpected method'),
+    }],JSON_THROW_ON_ERROR)];
+},communityToken:'group');
+$storyResult = VkToGpt\StoryPublisher::publish($storyClient,$sp,$st,$png,-2,
+    function($url,$bytes,$mime,$field) use ($png) {
+        check($field === 'file' && $bytes === base64_decode($png));
+        return ['upload_result'=>'receipt'];
+    });
+check($storyResult === ['owner_id'=>-2,'id'=>8]);
+check($storyCalls[0][1]['access_token'] === 'group' && $storyCalls[1][1]['access_token'] === 'group');
+check(json_decode($storyCalls[1][1]['upload_results_json'],true) === [['upload_result'=>'receipt']]);
+rejects(fn()=>VkToGpt\StoryPublisher::publish($storyClient,$sp,$st,'invalid!',-2),'photo');
+check(count($storyCalls) === 2);
+require_once __DIR__.'/../../php/VideoUpload.php';
+$mp4 = pack('N',16).'ftypisom'.pack('N',0).pack('N',8).'moov'.pack('N',9).'mdat'.'x';
+check(VkToGpt\VideoUpload::decode(base64_encode($mp4)) === $mp4);
+rejects(fn()=>VkToGpt\VideoUpload::decode(base64_encode('not video')), 'MP4');
+[$vm,$vp,$vt] = WriteTools::resolve('vk_video_upload',['target'=>'community','name'=>'Video','video_base64'=>base64_encode($mp4)],'1','2');
+check($vm === 'video.save' && $vp['group_id'] === 2 && $vp['wallpost'] === 0);
+$vc = new VkClient('service','user',function() {
+    return [200,'{"response":{"owner_id":-2,"video_id":9,"upload_url":"https://pu.vk.com/upload.php"}}'];
+});
+$vr = VkToGpt\VideoUpload::upload($vc,$vp,$vt,-2,base64_encode($mp4),
+    function($url,$bytes,$mime,$field) use ($mp4) {
+        check($bytes === $mp4 && $mime === 'video/mp4' && $field === 'video_file');
+        return ['video_id'=>9];
+    });
+check($vr === ['owner_id'=>-2,'video_id'=>9]);
+[$vsm,$vsp,$vst] = WriteTools::resolve('vk_story_publish_video',
+    ['target'=>'community','video_base64'=>base64_encode($mp4)],'1','2');
+check($vsm === 'stories.getVideoUploadServer' && $vsp === ['group_id'=>2]);
+$storyVideoCalls = [];
+$svc = new VkClient('service','user',function($url,$body) use (&$storyVideoCalls) {
+    parse_str($body,$p);
+    $method = basename($url);
+    $storyVideoCalls[] = [$method,$p];
+    return [200,json_encode(['response'=>match($method) {
+        'stories.getVideoUploadServer' => ['upload_url'=>'https://pu.vk.com/upload.php'],
+        'stories.save' => ['items'=>[['owner_id'=>-2,'id'=>11]]],
+        default => throw new RuntimeException('Unexpected method'),
+    }],JSON_THROW_ON_ERROR)];
+},communityToken:'group');
+$svr = VkToGpt\VideoUpload::story($svc,$vsp,$vst,-2,base64_encode($mp4),
+    function($url,$bytes,$mime,$field) use ($mp4) {
+        check($bytes === $mp4 && $mime === 'video/mp4' && $field === 'file');
+        return ['upload_result'=>'receipt'];
+    });
+check($svr === ['owner_id'=>-2,'id'=>11] && count($storyVideoCalls) === 2);
+check($storyVideoCalls[0][1]['access_token'] === 'group' && $storyVideoCalls[1][1]['access_token'] === 'group');
+rejects(fn()=>VkToGpt\VideoUpload::story($svc,['group_id'=>3],'community',-2,base64_encode($mp4)), 'target');
+check(count($storyVideoCalls) === 2);
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";

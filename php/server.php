@@ -14,6 +14,9 @@ use Mcp\Server\Session\FileSessionStore;
 require_once __DIR__.'/ReadOnly.php';
 require_once __DIR__.'/WriteTools.php';
 require_once __DIR__.'/PhotoPublisher.php';
+require_once __DIR__.'/StoryPublisher.php';
+require_once __DIR__.'/VideoUpload.php';
+require_once __DIR__.'/VideoUpload.php';
 require_once __DIR__.'/VkClient.php';
 require_once __DIR__.'/WallCollector.php';
 require_once __DIR__.'/MediaReader.php';
@@ -47,9 +50,20 @@ function buildServer(VkClient $client, string $sessionDirectory): Server
                             getenv('VK_PERSONAL_OWNER_ID') ?: null,
                             getenv('VK_COMMUNITY_ID') ?: null,
                         );
-                        $result = $this->name === 'vk_wall_post_photo'
+                        $result = $this->name === 'vk_video_upload'
+                            ? VideoUpload::upload($this->client, $params, $target,
+                                $target === 'community' ? -(int)getenv('VK_COMMUNITY_ID') : (int)getenv('VK_PERSONAL_OWNER_ID'),
+                                $arguments['video_base64'] ?? null)
+                            : ($this->name === 'vk_story_publish_video'
+                            ? VideoUpload::story($this->client, $params, $target,
+                                $target === 'community' ? -(int)getenv('VK_COMMUNITY_ID') : (int)getenv('VK_PERSONAL_OWNER_ID'),
+                                $arguments['video_base64'] ?? null)
+                            : ($this->name === 'vk_story_publish_photo'
+                            ? StoryPublisher::publish($this->client, $params, $target, $arguments['photo_base64'] ?? null,
+                                $target === 'community' ? -(int)getenv('VK_COMMUNITY_ID') : (int)getenv('VK_PERSONAL_OWNER_ID'))
+                            : ($this->name === 'vk_wall_post_photo'
                             ? PhotoPublisher::publish($this->client, $params, $target, $arguments['photo_base64'] ?? null)
-                            : $this->client->call($method, $params, $target);
+                            : $this->client->call($method, $params, $target))));
                     } else {
                         [$method, $params] = ReadOnlyTools::resolve(
                             $this->name,
@@ -63,6 +77,14 @@ function buildServer(VkClient $client, string $sessionDirectory): Server
                             'vk_sapi_wall_replies' => SapiEventReader::read(getenv('VK_SAPI_EVENTS_DIR') ?: null, $params),
                             default => $this->client->call($method, $params),
                         };
+                    }
+                    if ($this->name === 'vk_video_save_link') {
+                        if (!is_array($result) || !is_int($result['owner_id'] ?? null)
+                            || !is_int($result['video_id'] ?? null) || $result['video_id'] < 1
+                            || (isset($params['group_id']) ? $result['owner_id'] !== -(int)$params['group_id'] : $result['owner_id'] !== (int)getenv('VK_PERSONAL_OWNER_ID'))) {
+                            throw new \RuntimeException('Invalid VK video response');
+                        }
+                        $result = ['owner_id' => $result['owner_id'], 'video_id' => $result['video_id']];
                     }
                     return new CallToolResult([new TextContent(json_encode($result, JSON_THROW_ON_ERROR))]);
                 } catch (\InvalidArgumentException $error) {

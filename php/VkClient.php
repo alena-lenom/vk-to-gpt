@@ -26,7 +26,7 @@ final class VkClient
         'partnerStats.getGeneralStatsTotal', 'partnerStats.getGeneralStatsByPeriod',
         'partnerStats.getContentStatsAllTime', 'partnerStats.getContentStatsByPeriod',
     ];
-    private const WRITES = ['wall.post', 'wall.edit', 'wall.createComment', 'photos.getWallUploadServer', 'photos.saveWallPhoto'];
+    private const WRITES = ['wall.post', 'wall.edit', 'wall.createComment', 'photos.getWallUploadServer', 'photos.saveWallPhoto', 'video.save', 'stories.getPhotoUploadServer', 'stories.getVideoUploadServer', 'stories.save'];
 
     /**
      * VKCOM vk-api-schema 5.199 access_token_type, represented as credential
@@ -50,6 +50,10 @@ final class VkClient
         'partnerStats.getContentStatsByPeriod' => ['group', 'user'],
         'photos.getWallUploadServer' => ['user'],
         'photos.saveWallPhoto' => ['user'],
+        'stories.getVideoUploadServer' => ['user', 'group'],
+        'stories.getPhotoUploadServer' => ['user', 'group'],
+        'stories.save' => ['user', 'group'],
+        'video.save' => ['user'],
         'wall.post' => ['user'],
         'wall.edit' => ['user'],
         'wall.createComment' => ['user', 'group'],
@@ -95,7 +99,8 @@ final class VkClient
             $preferredTypes = match ($method) {
                 'wall.post' => isset($params['attachments']) ? ['user'] : ($writeTarget === 'community' ? ['group', 'user'] : ['user']),
                 'photos.getWallUploadServer', 'photos.saveWallPhoto' => ['user'],
-                'wall.edit' => ['user'],
+                'stories.getPhotoUploadServer', 'stories.getVideoUploadServer', 'stories.save' => $writeTarget === 'community' ? ['group', 'user'] : ['user'],
+                'video.save', 'wall.edit' => ['user'],
                 'wall.createComment' => $writeTarget === 'community' ? ['group', 'user'] : ['user'],
                 default => [],
             };
