@@ -22,6 +22,20 @@ final class WriteTools
                 ],
             ],
             [
+                'name' => 'vk_wall_post_photo',
+                'description' => 'Publish one JPEG or PNG with text to the configured wall. Uploads and saves the photo before posting.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => ['type' => 'string', 'enum' => ['personal', 'community']],
+                        'message' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 16000],
+                        'photo_base64' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 5592408],
+                    ],
+                    'required' => ['target', 'message', 'photo_base64'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
                 'name' => 'vk_wall_edit',
                 'description' => 'Edit the text of a post on the configured personal page or community wall.',
                 'inputSchema' => [
@@ -109,7 +123,7 @@ final class WriteTools
             return ['wall.createComment', $params, $target];
         }
 
-        if ($name === 'vk_wall_post') {
+        if ($name === 'vk_wall_post' || $name === 'vk_wall_post_photo') {
             $params = ['owner_id' => $ownerId, 'message' => trim($message), 'random_id' => random_int(1, 2147483647)];
             if ($target === 'community') {
                 $params['from_group'] = 1;
