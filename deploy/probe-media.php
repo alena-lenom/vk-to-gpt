@@ -46,6 +46,20 @@ function probeMedia(string $method, array $params, string $token, int $owner): a
     }
     $items = $payload['response']['items'] ?? null;
     if (!is_array($items)) return ['unexpected_shape', $http, 0, 'unknown'];
+    if ($method === 'video.get') {
+        $counts = ['matched' => 0, 'foreign' => 0, 'missing_owner' => 0, 'invalid_id' => 0, 'duplicate' => 0, 'invalid_row' => 0];
+        $seen = [];
+        foreach ($items as $item) {
+            if (!is_array($item)) { ++$counts['invalid_row']; continue; }
+            if (!is_int($item['owner_id'] ?? null)) { ++$counts['missing_owner']; continue; }
+            if ($item['owner_id'] !== $owner) { ++$counts['foreign']; continue; }
+            if (!is_int($item['id'] ?? null) || $item['id'] <= 0) { ++$counts['invalid_id']; continue; }
+            if (isset($seen[$item['id']])) { ++$counts['duplicate']; continue; }
+            $seen[$item['id']] = true;
+            ++$counts['matched'];
+        }
+        echo 'VIDEO_CLASSIFICATION='.json_encode($counts, JSON_THROW_ON_ERROR)."\n";
+    }
     $matched = 0;
     $foreign = 0;
     $check = static function (array $item) use ($owner, &$matched, &$foreign): void {
@@ -110,7 +124,7 @@ try {
         // Independent, predeclared method/credential tests, not fallback after denial.
         $cases = [
             ['stories.get', [], $target === 'community' ? ['group', 'user'] : ['user']],
-            ['video.get', ['count' => 1, 'offset' => 0], ['user']],
+            ['video.get', ['count' => $target === 'personal' ? 100 : 1, 'offset' => 0], ['user']],
         ];
         foreach ($cases as [$method, $args, $types]) {
             foreach ($types as $type) {
