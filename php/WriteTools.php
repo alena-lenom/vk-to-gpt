@@ -63,6 +63,33 @@ final class WriteTools
                 ],
             ],
             [
+                'name' => 'vk_story_publish_video',
+                'description' => 'Publish one video story to the configured personal page or community.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => ['type' => 'string', 'enum' => ['personal', 'community']],
+                        'video_base64' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 5592408],
+                    ],
+                    'required' => ['target', 'video_base64'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'vk_video_upload',
+                'description' => 'Upload one MP4 to the configured video library without posting to the wall.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => ['type' => 'string', 'enum' => ['personal', 'community']],
+                        'name' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 200],
+                        'video_base64' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 5592408],
+                    ],
+                    'required' => ['target', 'video_base64', 'name'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
                 'name' => 'vk_wall_edit',
                 'description' => 'Edit the text of a post on the configured personal page or community wall.',
                 'inputSchema' => [
@@ -141,6 +168,19 @@ final class WriteTools
             return ['video.save', $params, $target];
         }
 
+        if ($name === 'vk_video_upload') {
+            $title = $args['name'] ?? null;
+            if (!is_string($title) || trim($title) === '' || strlen($title) > 200
+                || !is_string($args['video_base64'] ?? null)) throw new \InvalidArgumentException('Invalid video');
+            $params = ['name' => trim($title), 'wallpost' => 0];
+            if ($target === 'community') $params['group_id'] = -$ownerId;
+            return ['video.save', $params, $target];
+        }
+        if ($name === 'vk_story_publish_video') {
+            if (!is_string($args['video_base64'] ?? null)) throw new \InvalidArgumentException('Invalid video');
+            $params = $target === 'community' ? ['group_id' => -$ownerId] : ['add_to_news' => 1];
+            return ['stories.getVideoUploadServer', $params, $target];
+        }
         if ($name === 'vk_story_publish_photo') {
             if (!is_string($args['photo_base64'] ?? null)) throw new \InvalidArgumentException('Invalid photo');
             $params = $target === 'community' ? ['group_id' => -$ownerId] : ['add_to_news' => 1];
