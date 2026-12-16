@@ -4,6 +4,8 @@ import {TOOLS} from '../../src/read-only.js';
 
 const phpTools = JSON.parse(readFileSync(new URL('../../php/tools.json', import.meta.url)));
 const phpOnlyTools = [
+  'vk_stories_get',
+  'vk_video_get',
   'vk_wall_collect',
   'vk_sapi_wall_replies',
   'vk_partner_stats_general_total',

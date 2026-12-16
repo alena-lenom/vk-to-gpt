@@ -16,6 +16,7 @@ require_once __DIR__.'/WriteTools.php';
 require_once __DIR__.'/PhotoPublisher.php';
 require_once __DIR__.'/VkClient.php';
 require_once __DIR__.'/WallCollector.php';
+require_once __DIR__.'/MediaReader.php';
 require_once __DIR__.'/SapiEventReader.php';
 
 function buildServer(VkClient $client, string $sessionDirectory): Server
@@ -57,6 +58,7 @@ function buildServer(VkClient $client, string $sessionDirectory): Server
                             getenv('VK_COMMUNITY_ID') ?: null,
                         );
                         $result = match ($this->name) {
+                            'vk_stories_get', 'vk_video_get' => MediaReader::read($this->client, $method, $params),
                             'vk_wall_collect' => WallCollector::collect($this->client, $params),
                             'vk_sapi_wall_replies' => SapiEventReader::read(getenv('VK_SAPI_EVENTS_DIR') ?: null, $params),
                             default => $this->client->call($method, $params),

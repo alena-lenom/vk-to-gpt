@@ -20,6 +20,7 @@ final class MissingVkCredentialException extends \RuntimeException {}
 final class VkClient
 {
     private const METHODS = [
+        'stories.get', 'video.get',
         'users.get', 'groups.getById', 'wall.get', 'wall.getById',
         'wall.getComments', 'stats.get', 'stats.getPostReach',
         'partnerStats.getGeneralStatsTotal', 'partnerStats.getGeneralStatsByPeriod',
@@ -34,6 +35,8 @@ final class VkClient
      * types accepted by the method.
      */
     private const METHOD_TOKEN_TYPES = [
+        'stories.get' => ['user', 'group'],
+        'video.get' => ['user'],
         'users.get' => ['user', 'group', 'service'],
         'groups.getById' => ['user', 'group', 'service'],
         'wall.get' => ['user', 'service'],
@@ -104,6 +107,10 @@ final class VkClient
             if ($method === 'wall.post' && $writeTarget === 'community' && !isset($params['attachments'])) {
                 $allowedTypes[] = 'group';
             }
+        } elseif ($method === 'stories.get') {
+            $preferredTypes = ($params['owner_id'] ?? 0) < 0 ? ['group', 'user'] : ['user'];
+        } elseif ($method === 'video.get') {
+            $preferredTypes = ['user'];
         } elseif (str_starts_with($method, 'partnerStats.')) {
             $ownerId = $params['owner_id'] ?? null;
             $preferredTypes = is_int($ownerId) && $ownerId > 0 ? ['user'] : ['group', 'user'];

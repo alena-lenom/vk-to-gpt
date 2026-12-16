@@ -6,6 +6,7 @@ require __DIR__.'/../../php/PhotoPublisher.php';
 require __DIR__.'/../../php/VkIdTokenStore.php';
 require __DIR__.'/../../php/VkClient.php';
 require __DIR__.'/../../php/WallCollector.php';
+require __DIR__.'/../../php/MediaReader.php';
 require __DIR__.'/../../php/SapiEventReader.php';
 require __DIR__.'/../../php/Security.php';
 use VkToGpt\ReadOnlyTools as Tools;
@@ -24,7 +25,7 @@ function rejects(Closure $run, string $text): void {
 foreach ([false, '', ' ', "bad\ntoken"] as $secret) check(!VkToGpt\authorized($secret, 'Bearer fake'));
 foreach ([null, '', 'Basic fake', 'Bearer wrong', 'Bearer fake extra', 'Bearer fake,fake'] as $header) check(!VkToGpt\authorized('fake', $header));
 check(VkToGpt\authorized('fake', 'bearer fake'));
-check(count(Tools::definitions()) === 13);
+check(count(Tools::definitions()) === 15);
 $cases = [
     ['vk_wall_get', ['owner_id'=>-2], ['wall.get', ['owner_id'=>-2,'count'=>20]]],
     ['vk_wall_get', ['owner_id'=>1], ['wall.get', ['owner_id'=>1,'count'=>20]]],
@@ -362,4 +363,25 @@ check(end($providerRequests) === 'static-user');
 $failedProvider = new VkClient('service', null, $providerFetch,
     userTokenProvider: function() { throw new RuntimeException('secret'); });
 rejects(fn()=>$failedProvider->call('stats.get', ['group_id'=>2]), 'credential unavailable');
+// Media responses are filtered to the requested owner and omit URLs and access keys.
+check(Tools::resolve('vk_stories_get',['target'=>'personal'],'1','2') === ['stories.get',['owner_id'=>1]]);
+check(Tools::resolve('vk_video_get',['target'=>'community','count'=>3],'1','2') === ['video.get',['owner_id'=>-2,'count'=>3,'offset'=>0]]);
+rejects(fn()=>Tools::resolve('vk_video_get',['target'=>'community','count'=>101],'1','2'),'count');
+rejects(fn()=>Tools::resolve('vk_stories_get',['target'=>'other'],'1','2'),'target');
+$mediaActors = [];
+$mediaClient = new VkClient('service', 'user', function($url,$body) use (&$mediaActors) {
+    parse_str($body,$p);
+    $mediaActors[] = [$p['access_token'], basename($url)];
+    $items = basename($url) === 'stories.get'
+        ? [['grouped'=>[['stories'=>[['owner_id'=>-2,'id'=>5,'access_key'=>'secret'],['owner_id'=>9,'id'=>6]]]]]]
+        : [['owner_id'=>-2,'id'=>7,'views'=>0,'access_key'=>'secret','player'=>'private'],['owner_id'=>9,'id'=>8]];
+    return [200,json_encode(['response'=>['count'=>3,'items'=>$items]],JSON_THROW_ON_ERROR)];
+}, communityToken:'group');
+$stories = VkToGpt\MediaReader::read($mediaClient,'stories.get',['owner_id'=>-2]);
+check($stories['items'] === [['owner_id'=>-2,'id'=>5]] && $stories['coverage'] === 'AVAILABLE_FEED_ONLY');
+$videos = VkToGpt\MediaReader::read($mediaClient,'video.get',['owner_id'=>-2,'count'=>2,'offset'=>0]);
+check($videos['items'] === [['owner_id'=>-2,'id'=>7,'views'=>0]] && $videos['next_offset'] === 2);
+check($videos['coverage'] === 'PARTIAL' && $videos['skipped_records'] === 1);
+check($mediaActors === [['group','stories.get'],['user','video.get']]);
+rejects(fn()=>VkToGpt\MediaReader::read($mediaClient,'wall.post',['owner_id'=>1]),'Invalid media');
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";
