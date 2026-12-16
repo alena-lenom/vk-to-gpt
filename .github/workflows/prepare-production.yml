@@ -163,7 +163,7 @@ jobs:
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$HOME/.ssh/config"
 
   deploy-app:
-    if: inputs.deploy_app && !inputs.read_media_probe && github.actor == 'alena-lenom' && github.ref == 'refs/heads/feat/php-wall-photo-vkid'
+    if: inputs.deploy_app && !inputs.read_media_probe && !inputs.read_probe && !inputs.publish && !inputs.inspect_runtime && github.actor == 'alena-lenom' && (github.ref == 'refs/heads/feat/php-wall-photo-vkid' || github.ref == 'refs/heads/feat/php-media-read')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
