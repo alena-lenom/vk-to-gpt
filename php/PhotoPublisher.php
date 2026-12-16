@@ -59,7 +59,7 @@ final class PhotoPublisher
         return $client->call('wall.post', $params, $target);
     }
 
-    private static function allowedUrl(string $url): bool
+    public static function allowedUrl(string $url): bool
     {
         $parts = parse_url($url);
         if (!is_array($parts) || strtolower($parts['scheme'] ?? '') !== 'https'
@@ -71,7 +71,7 @@ final class PhotoPublisher
         return (bool) preg_match('/^(?:[a-z0-9-]+\.)+vk\.(?:com|ru)$/D', $host);
     }
 
-    private static function upload(string $url, string $bytes, string $mime): array
+    public static function upload(string $url, string $bytes, string $mime, string $field = 'photo'): array
     {
         $path = tempnam(sys_get_temp_dir(), 'vkphoto-');
         if ($path === false) {
@@ -85,7 +85,7 @@ final class PhotoPublisher
             try {
                 curl_setopt_array($curl, [
                     CURLOPT_POST => true,
-                    CURLOPT_POSTFIELDS => ['photo' => new \CURLFile($path, $mime, $mime === 'image/jpeg' ? 'photo.jpg' : 'photo.png')],
+                    CURLOPT_POSTFIELDS => [$field => new \CURLFile($path, $mime, $mime === 'image/jpeg' ? 'photo.jpg' : 'photo.png')],
                     CURLOPT_RETURNTRANSFER => true,
                     CURLOPT_CONNECTTIMEOUT => 5,
                     CURLOPT_TIMEOUT => 60,
