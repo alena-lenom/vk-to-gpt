@@ -170,14 +170,21 @@ jobs:
       EXPECTED_BASELINE: ${{ inputs.expected_baseline }}
     steps:
       - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          tools: composer:v2
+          extensions: curl, fileinfo, json, openssl, mbstring, pdo_sqlite, sqlite3
       - name: Package application and managed entrypoints
         run: |
           set -eu
+          composer install --no-dev --no-interaction --prefer-dist --no-scripts --optimize-autoloader
+          composer audit --locked --no-interaction
           mkdir -p stage artifact
-          cp -r php public stage/
+          cp -r php public vendor stage/
           cp deploy/mcp.php deploy/vkid.php stage/
           printf '%s\n' "$GITHUB_SHA" > stage/REVISION
-          tar -C stage -czf artifact/app.tgz php public REVISION mcp.php vkid.php
+          tar -C stage -czf artifact/app.tgz php public vendor REVISION mcp.php vkid.php
           (cd artifact && sha256sum app.tgz > SHA256SUMS)
       - name: Configure trusted SSH
         env:
@@ -207,7 +214,7 @@ jobs:
                 if ! ssh "$target" bash -s -- "$app" "$webroot" "$stage" <<'EOS'
           set -euo pipefail
           app="$1"; webroot="$2"; stage="$3"
-          rm -rf "$app/php" "$app/public" "$app/REVISION"
+          rm -rf "$app/php" "$app/public" "$app/vendor" "$app/REVISION"
           tar -xzf "$stage/backup-app.tgz" -C "$app"
           cp -p "$stage/backup.mcp.php" "$webroot/mcp.php"
           cp -p "$stage/backup.htaccess" "$webroot/.htaccess"
@@ -231,6 +238,7 @@ jobs:
             return "$status"
           }
           trap cleanup EXIT
+          python3 -B deploy/verify.py --baseline "$RUNNER_TEMP/home.sha256"
           scp -q artifact/app.tgz "$target:$stage/"
           scp -q artifact/SHA256SUMS "$target:$stage/"
           ssh "$target" bash -s -- "$app" "$webroot" "$stage" "$GITHUB_SHA" "$EXPECTED_BASELINE" <<'EOS'
@@ -249,7 +257,8 @@ jobs:
           done
           /opt/php/8.4/bin/php -l unpack/mcp.php >/dev/null
           /opt/php/8.4/bin/php -l unpack/vkid.php >/dev/null
-          backup_paths=(php public)
+          [[ -d "$app/vendor" && -f unpack/vendor/autoload.php ]]
+          backup_paths=(php public vendor)
           [[ ! -f "$app/REVISION" ]] || backup_paths+=(REVISION)
           tar -C "$app" -czf "$stage/backup-app.tmp.tgz" "${backup_paths[@]}"
           mv "$stage/backup-app.tmp.tgz" "$stage/backup-app.tgz"
@@ -262,7 +271,7 @@ jobs:
           rollback_on_error() {
             status=$?
             if (( status )); then
-              rm -rf "$app/php" "$app/public" "$app/REVISION"
+              rm -rf "$app/php" "$app/public" "$app/vendor" "$app/REVISION"
               tar -xzf "$stage/backup-app.tgz" -C "$app"
               cp -p "$stage/backup.mcp.php" "$webroot/mcp.php"
               cp -p "$stage/backup.htaccess" "$webroot/.htaccess"
@@ -275,8 +284,8 @@ jobs:
             exit "$status"
           }
           trap rollback_on_error EXIT
-          rm -rf "$app/php" "$app/public"
-          cp -r unpack/php unpack/public "$app/"
+          rm -rf "$app/php" "$app/public" "$app/vendor"
+          cp -r unpack/php unpack/public unpack/vendor "$app/"
           cp unpack/REVISION "$app/REVISION"
           cp -p unpack/mcp.php "$webroot/mcp.php"
           cp -p unpack/vkid.php "$webroot/vkid.php"
@@ -299,6 +308,13 @@ jobs:
           trap - EXIT
           EOS
           [[ $(ssh "$target" cat "$app/REVISION") == "$GITHUB_SHA" ]]
+          ssh "$target" /opt/php/8.4/bin/php <<'PHP' | python3 -B deploy/verify.py --verify "$RUNNER_TEMP/home.sha256"
+          <?php
+          $config = require '/var/www/u3641285/data/vk-to-gpt/shared/config.php';
+          $token = $config['MCP_BEARER_TOKEN'] ?? null;
+          if (!is_string($token) || $token === '') exit(1);
+          echo $token;
+          PHP
           curl -fsS -o /dev/null https://vk.tattoomystery.ru/
           code=$(curl -s -o /dev/null -w '%{http_code}' 'https://vk.tattoomystery.ru/vkid?action=start' || true)
           if [[ "$code" != "302" && "$code" != "200" && "$code" != "503" ]]; then
