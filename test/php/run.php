@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../../php/ReadOnly.php';
 require __DIR__.'/../../php/WriteTools.php';
+require __DIR__.'/../../php/PhotoPublisher.php';
 require __DIR__.'/../../php/VkClient.php';
 require __DIR__.'/../../php/WallCollector.php';
 require __DIR__.'/../../php/SapiEventReader.php';
@@ -68,7 +69,7 @@ rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'1_2;wall.post']),'po
 rejects(fn()=>Tools::resolve('vk_wall_get',['owner_id'=>-999]),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_users_get',['user_ids'=>'2']),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'-2_3,1_4']),'one configured wall');
-check(count(WriteTools::definitions()) === 3);
+check(count(WriteTools::definitions()) === 4);
 check(WriteTools::resolve('vk_wall_post',['target'=>'personal','message'=>' Hello '],'123','456')[0] === 'wall.post');
 [$method,$params,$target] = WriteTools::resolve('vk_wall_post',['target'=>'community','message'=>'Text'],'123','456');
 check($method==='wall.post' && $target==='community' && $params['owner_id']===-456 && $params['from_group']===1);
@@ -299,4 +300,32 @@ try {
     @unlink($file);
     @rmdir($dir);
 }
+// Photo publishing uses mocked VK and upload transport only.
+$png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2kAAAAASUVORK5CYII=';
+$photoCalls = [];
+$photoClient = new VkClient('service', 'user', function($url, $body) use (&$photoCalls) {
+    parse_str($body, $params);
+    $method = basename($url);
+    $photoCalls[] = [$method, $params];
+    return [200, json_encode(['response' => match ($method) {
+        'photos.getWallUploadServer' => ['upload_url' => 'https://pu.vk.com/upload.php'],
+        'photos.saveWallPhoto' => [['owner_id' => -2, 'id' => 42]],
+        'wall.post' => ['post_id' => 7],
+        default => throw new RuntimeException('Unexpected method'),
+    }], JSON_THROW_ON_ERROR)];
+}, communityToken: 'group');
+[$method, $params, $target] = WriteTools::resolve('vk_wall_post_photo',
+    ['target'=>'community','message'=>'Text','photo_base64'=>$png], '1', '2');
+check($method === 'wall.post');
+$result = VkToGpt\PhotoPublisher::publish($photoClient, $params, $target, $png,
+    function($url, $bytes, $mime) use ($png) {
+        check($url === 'https://pu.vk.com/upload.php' && $bytes === base64_decode($png) && $mime === 'image/png');
+        return ['server'=>1,'photo'=>'receipt','hash'=>'hash'];
+    });
+check($result === ['post_id'=>7]);
+check(array_column($photoCalls, 0) === ['photos.getWallUploadServer','photos.saveWallPhoto','wall.post']);
+check($photoCalls[0][1]['group_id'] === '2' && $photoCalls[0][1]['access_token'] === 'user');
+check($photoCalls[1][1]['group_id'] === '2' && $photoCalls[2][1]['attachments'] === 'photo-2_42');
+rejects(fn()=>VkToGpt\PhotoPublisher::publish($photoClient, $params, $target, 'invalid!'), 'photo');
+check(count($photoCalls) === 3);
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";
