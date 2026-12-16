@@ -71,7 +71,7 @@ rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'1_2;wall.post']),'po
 rejects(fn()=>Tools::resolve('vk_wall_get',['owner_id'=>-999]),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_users_get',['user_ids'=>'2']),'Target is not configured');
 rejects(fn()=>Tools::resolve('vk_wall_get_by_id',['posts'=>'-2_3,1_4']),'one configured wall');
-check(count(WriteTools::definitions()) === 6);
+check(count(WriteTools::definitions()) === 8);
 check(WriteTools::resolve('vk_wall_post',['target'=>'personal','message'=>' Hello '],'123','456')[0] === 'wall.post');
 [$method,$params,$target] = WriteTools::resolve('vk_wall_post',['target'=>'community','message'=>'Text'],'123','456');
 check($method==='wall.post' && $target==='community' && $params['owner_id']===-456 && $params['from_group']===1);
@@ -426,4 +426,19 @@ check($storyCalls[0][1]['access_token'] === 'group' && $storyCalls[1][1]['access
 check(json_decode($storyCalls[1][1]['upload_results_json'],true) === [['upload_result'=>'receipt']]);
 rejects(fn()=>VkToGpt\StoryPublisher::publish($storyClient,$sp,$st,'invalid!',-2),'photo');
 check(count($storyCalls) === 2);
+require_once __DIR__.'/../../php/VideoUpload.php';
+$mp4 = pack('N',16).'ftypisom'.pack('N',0).pack('N',8).'moov'.pack('N',9).'mdat'.'x';
+check(VkToGpt\VideoUpload::decode(base64_encode($mp4)) === $mp4);
+rejects(fn()=>VkToGpt\VideoUpload::decode(base64_encode('not video')), 'video');
+[$vm,$vp,$vt] = WriteTools::resolve('vk_video_upload',['target'=>'community','name'=>'Video','video_base64'=>base64_encode($mp4)],'1','2');
+check($vm === 'video.save' && $vp['group_id'] === 2 && $vp['wallpost'] === 0);
+$vc = new VkClient('service','user',function() {
+    return [200,'{"response":{"owner_id":-2,"video_id":9,"upload_url":"https://pu.vk.com/upload.php"}}'];
+});
+$vr = VkToGpt\VideoUpload::upload($vc,$vp,$vt,-2,base64_encode($mp4),
+    function($url,$bytes,$mime,$field) use ($mp4) {
+        check($bytes === $mp4 && $mime === 'video/mp4' && $field === 'video_file');
+        return ['video_id'=>9];
+    });
+check($vr === ['owner_id'=>-2,'video_id'=>9]);
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";
