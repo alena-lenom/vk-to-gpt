@@ -50,6 +50,19 @@ final class WriteTools
                 ],
             ],
             [
+                'name' => 'vk_story_publish_photo',
+                'description' => 'Publish one photo story to the configured personal page or community.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => ['type' => 'string', 'enum' => ['personal', 'community']],
+                        'photo_base64' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 5592408],
+                    ],
+                    'required' => ['target', 'photo_base64'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
                 'name' => 'vk_wall_edit',
                 'description' => 'Edit the text of a post on the configured personal page or community wall.',
                 'inputSchema' => [
@@ -126,6 +139,12 @@ final class WriteTools
             $params = ['link' => $link, 'name' => trim($title), 'wallpost' => 0];
             if ($target === 'community') $params['group_id'] = -$ownerId;
             return ['video.save', $params, $target];
+        }
+
+        if ($name === 'vk_story_publish_photo') {
+            if (!is_string($args['photo_base64'] ?? null)) throw new \InvalidArgumentException('Invalid photo');
+            $params = $target === 'community' ? ['group_id' => -$ownerId] : ['add_to_news' => 1];
+            return ['stories.getPhotoUploadServer', $params, $target];
         }
 
         $message = $args['message'] ?? null;
