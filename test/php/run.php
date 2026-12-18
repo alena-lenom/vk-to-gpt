@@ -464,4 +464,18 @@ check($svr === ['owner_id'=>-2,'id'=>11] && count($storyVideoCalls) === 2);
 check($storyVideoCalls[0][1]['access_token'] === 'group' && $storyVideoCalls[1][1]['access_token'] === 'group');
 rejects(fn()=>VkToGpt\VideoUpload::story($svc,['group_id'=>3],'community',-2,base64_encode($mp4)), 'target');
 check(count($storyVideoCalls) === 2);
+try {
+    VkToGpt\VideoUpload::upload($vc,$vp,$vt,-2,base64_encode($mp4),
+        function() { throw new RuntimeException('Transport failure'); });
+    throw new RuntimeException('Expected incomplete upload');
+} catch (VkToGpt\IncompleteVideoUploadException $error) {
+    check($error->ownerId === -2 && $error->videoId === 9);
+}
+try {
+    VkToGpt\VideoUpload::upload($vc,$vp,$vt,-2,base64_encode($mp4),
+        function() { return ['video_id'=>10]; });
+    throw new RuntimeException('Expected incomplete upload');
+} catch (VkToGpt\IncompleteVideoUploadException $error) {
+    check($error->videoId === 9);
+}
 echo "PHP: $n checks passed (mock VK and SAPI events only)\n";

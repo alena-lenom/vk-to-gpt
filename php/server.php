@@ -89,6 +89,11 @@ function buildServer(VkClient $client, string $sessionDirectory): Server
                     return new CallToolResult([new TextContent(json_encode($result, JSON_THROW_ON_ERROR))]);
                 } catch (\InvalidArgumentException $error) {
                     return CallToolResult::error([new TextContent($error->getMessage())]);
+                } catch (IncompleteVideoUploadException $error) {
+                    return CallToolResult::error([new TextContent(json_encode([
+                        'status' => 'UPLOAD_UNCONFIRMED', 'owner_id' => $error->ownerId,
+                        'video_id' => $error->videoId, 'action' => 'Check the VK video library before retrying',
+                    ], JSON_THROW_ON_ERROR))]);
                 } catch (SapiEventSourceException $error) {
                     return CallToolResult::error([new TextContent('SAPI Callback read unavailable (invalid source or provenance)')]);
                 } catch (MissingVkCredentialException $error) {
