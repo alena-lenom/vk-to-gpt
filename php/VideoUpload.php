@@ -3,6 +3,14 @@ declare(strict_types=1);
 
 namespace VkToGpt;
 
+final class IncompleteVideoUploadException extends \RuntimeException
+{
+    public function __construct(public readonly int $ownerId, public readonly int $videoId)
+    {
+        parent::__construct('Video created; upload not confirmed');
+    }
+}
+
 final class VideoUpload
 {
     /** Validate a bounded MP4 container before any write. */
@@ -72,14 +80,23 @@ final class VideoUpload
             throw new \InvalidArgumentException('Invalid video target');
         }
         $saved = $client->call('video.save', $params, $target);
-        if (($saved['owner_id'] ?? null) !== $owner || !is_int($saved['video_id'] ?? null) || $saved['video_id'] < 1
-            || !is_string($saved['upload_url'] ?? null) || !PhotoPublisher::allowedUrl($saved['upload_url'])) {
+        if (!is_array($saved) || ($saved['owner_id'] ?? null) !== $owner
+            || !is_int($saved['video_id'] ?? null) || $saved['video_id'] < 1) {
             throw new \RuntimeException('Invalid VK video upload session');
         }
-        $receipt = ($upload ?? PhotoPublisher::upload(...))($saved['upload_url'], $bytes, 'video/mp4', 'video_file');
-        if (!is_array($receipt) || isset($receipt['error']) || !isset($receipt['video_id'])
-            || (string)$receipt['video_id'] !== (string)$saved['video_id']) {
-            throw new \RuntimeException('Invalid VK video upload response');
+        $videoId = $saved['video_id'];
+        try {
+            if (!is_string($saved['upload_url'] ?? null) || !PhotoPublisher::allowedUrl($saved['upload_url'])) {
+                throw new \RuntimeException('Invalid VK upload address');
+            }
+            $receipt = ($upload ?? PhotoPublisher::upload(...))($saved['upload_url'], $bytes, 'video/mp4', 'video_file');
+            if (!is_array($receipt) || isset($receipt['error']) || !isset($receipt['video_id'])
+                || !is_scalar($receipt['video_id']) || (string)$receipt['video_id'] !== (string)$videoId) {
+                throw new \RuntimeException('Invalid VK video upload response');
+            }
+        } catch (\Throwable) {
+            // The provider may already have created or received the video. Never retry automatically.
+            throw new IncompleteVideoUploadException($owner, $videoId);
         }
         return ['owner_id' => $owner, 'video_id' => $saved['video_id']];
     }
